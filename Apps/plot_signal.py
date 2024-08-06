@@ -11,37 +11,31 @@ socketio = SocketIO(app)
 
 @app.route("/", methods=["GET", "POST"])
 def home():
+    return render_template('index.html')
 
-    if request.method == 'POST':
-        frequency = request.form['frequency']
-        t2star = request.form['t2star']
-        print(f'Post Frequency: {frequency}, T2*: {t2star}')
-    else:
-        frequency = 1
-        t2star = 1
-
-    return render_template('index.html', INPUT_T2=f'T2* {t2star}')
-
-@app.route('/plot.png/<string:frequency>/<string:t2star>')
-def plot_png(frequency, t2star):
-    fig = create_figure(frequency, t2star)
+@app.route('/plot.png/<string:frequency>/<string:t2star>/<string:flip>')
+def plot_png(frequency, t2star, flip):
+    fig = create_figure(frequency, t2star, flip)
     output = io.BytesIO()
     fig.savefig(output, format='png')
     output.seek(0)
     return send_file(output, mimetype='image/png')
 
-def create_figure(frequency, t2star):
+def create_figure(frequency, t2star, flip):
 
     frequency = float(frequency)
     t2star = float(t2star)
+    flip = float(flip)
 
     t = np.linspace(0, 30e-3, 1000)
     print(f'Frequency: {frequency}, T2*: {t2star}')
-    mx = np.sin(2.0*np.pi*frequency * t) * np.exp(-t/t2star)
-    my = np.cos(2.0*np.pi*frequency * t) * np.exp(-t/t2star)
+    mx = np.sin(flip/180*np.pi)*np.sin(2.0*np.pi*frequency * t) * np.exp(-t/t2star)
+    my = np.sin(flip/180*np.pi)*np.cos(2.0*np.pi*frequency * t) * np.exp(-t/t2star)
+    mxy = np.abs(mx + 1j*my)
 
     fig, ax = plt.subplots()
     ax.plot(t, mx, t, my)
+    ax.plot(t, mxy, 'k--')
     ax.set_xlabel('Time (s)')
     ax.set_ylabel('Signal')
     ax.set_ylim(-1, 1)
@@ -50,17 +44,28 @@ def create_figure(frequency, t2star):
 
     return fig
 
+
 @socketio.on('update_frequency')
 def update_frequency(data):
     frequency = data['frequency']
     t2star = data['t2star']
-    print(f'Frequency: {frequency}, T2*: {t2star}')
-
+    t2 = data['t2']
+    t1 = data['t1']
+    flip = data['flip']
+    
     frequency_name = f'Frequency: {float(frequency):.3f} Hz'
     t2star_name = f'T2*: {float(t2star):.3f} s'
+    flip_name = f'Flip Angle: {float(flip):.3f} degrees'
+    t1_name = f'T1: {float(t1):.3f} s'
+    t2_name = f'T2: {float(t2):.3f} s'
 
-    socketio.emit('plot_url', {'url': f'/plot.png/{frequency}/{t2star}'})
-    socketio.emit('set_names', {'frequency_name': frequency_name, 't2star_name': t2star_name})
+    socketio.emit('plot_url', {'url': f'/plot.png/{frequency}/{t2star}/{flip}'})
+    socketio.emit('set_names', 
+                  {'frequency_name': frequency_name, 
+                   't2star_name': t2star_name,
+                   'flip_name': flip_name,
+                   't1_name': t1_name,
+                   't2_name': t2_name})
 
 if __name__ == '__main__':
-    socketio.run(app, debug=True)
+    socketio.run(app, debug=True, port=4258)

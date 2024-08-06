@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MRI Fid Simulation</title>
+    <title>MRI Signal </title>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/normalize/8.0.1/normalize.min.css">
     <style>
         body {
@@ -20,13 +20,13 @@
             color: #333;
         }
         .slider-container {
-            margin: 20px 0;
+            margin: 40px 0;
         }
         .slider-label {
             margin-right: 10px;
         }
         .slider {
-            width: 300px;
+            width: 500px;
         }
         img {
             border: 2px solid #ccc;
@@ -39,31 +39,54 @@
 
 <body>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/normalize/8.0.1/normalize.min.css">
-    <h1>FID Signal Decay</h1>
+    <h1>MRI Signal Plotter</h1>
     
+    <!-- Sliders for MRI properties
+     -->
     <label id="frequency_label" for="frequency">Frequency: </label>
     <input type="range" id="frequency" name="frequency" min="-400" max="400" step="any" value="0">
     
     <label id="t2star_label" for="t2star"> T2 Star: </label>
-    <input type="range" id="t2star" name="t2star" min="0.0" max="0.1" step="any" value="0.1">   
+    <input type="range" id="t2star" name="t2star" min="0.0" max="0.1" step="0.001" value="0.1">   
     
-    <img id="plot" src="{{ url_for('plot_png', frequency=0, t2star=0.1) }}" alt="Sine Wave">
+    <label id="t2_label" for="t2"> T2: </label>
+    <input type="range" id="t2" name="t2" min="0.0" max="0.1" step="0.001" value="0.1">   
+    
+    <label id="t1_label" for="t1"> T1: </label>
+    <input type="range" id="t1" name="t1" min="0.0" max="5" step="0.001" value="0.1">   
+    
+    <label id="flip_label" for="flip"> Flip: </label>
+    <input type="range" id="flip" name="flip" min="0" max="90" step="1" value="0">
+
+    <img id="plot" src="{{ url_for('plot_png', frequency=0, t2star=0.1, flip=90) }}" alt="Sine Wave">
     <script>
         var socket = io();
+        
         var slider_freq = document.getElementById('frequency');
         var slider_t2star = document.getElementById('t2star');
+        var slider_flip = document.getElementById('flip');
+        var slider_t1 = document.getElementById('t1');
+        var slider_t2 = document.getElementById('t2');
+
         var plot = document.getElementById('plot');
 
         function updatePlot(){
             socket.emit('update_frequency', { 
                 frequency: slider_freq.value,
-                t2star: slider_t2star.value 
+                t2star: slider_t2star.value,
+                flip: slider_flip.value,
+                t1: slider_t1.value,
+                t2: slider_t2.value 
             });
         }
 
         slider_freq.oninput = updatePlot;
         slider_t2star.oninput = updatePlot;
+        slider_flip.oninput = updatePlot;
+        slider_t1.oninput = updatePlot;
+        slider_t2.oninput = updatePlot;
         
+
         socket.on('plot_url', function(data) {
             plot.src = data.url;
                  
@@ -71,7 +94,10 @@
 
         socket.on('set_names', function(data) {
             document.getElementById('t2star_label').innerText=data.t2star_name;
-            document.getElementById('frequency_label').innerText=data.frequency_name;            
+            document.getElementById('frequency_label').innerText=data.frequency_name;
+            document.getElementById('flip_label').innerText=data.flip_name;
+            document.getElementById('t1_label').innerText=data.t1_name;
+            document.getElementById('t2_label').innerText=data.t2_name;            
         });
 
     </script>
