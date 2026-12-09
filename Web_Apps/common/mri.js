@@ -222,6 +222,31 @@ function fft2c(re, im, nx, ny, inverse = true) {
   return { re: R, im: I, nx: NX, ny: NY };
 }
 
+// Centered 2D FFT done in place, for iterative reconstructions. Sizes must be powers of 2.
+// Same as fft2c without the padding: chop, FFT, chop.
+function fft2cInPlace(re, im, nx, ny, inverse) {
+  const chop = () => {
+    for (let y = 0; y < ny; y++) {
+      for (let x = (y & 1); x < nx; x += 2) { re[y * nx + x] *= -1; im[y * nx + x] *= -1; }
+    }
+  };
+  chop();
+  fft2(re, im, nx, ny, inverse);
+  chop();
+}
+
+// Random numbers in [0, 1) from a seed, so "random" sampling patterns repeat (like np.random.seed)
+function seededRandom(seed) {
+  let s = seed >>> 0;
+  return function () {   // mulberry32
+    s = (s + 0x6D2B79F5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 // ---------------- Loading the prepared data files ----------------
 
 // The data files in Web_Apps/data hold gzip-compressed binary as base64 text (see tools/prepare_data.py),

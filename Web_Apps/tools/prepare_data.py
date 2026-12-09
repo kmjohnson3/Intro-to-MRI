@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Prepare the data files used by two of the web apps:
+Prepare the data files used by three of the web apps:
 
-  weighted_images.html  <- data/brain_phantom.js  (BrainWeb digital brain phantom, from BasicWeightedImages.ipynb)
-  recon_real_data.html  <- data/recon_kspace.js   (raw k-space from real scans, from Recon_Example.ipynb)
+  weighted_images.html     <- data/brain_phantom.js  (BrainWeb digital brain phantom, from BasicWeightedImages.ipynb)
+  recon_real_data.html     <- data/recon_kspace.js   (raw k-space from real scans, from Recon_Example.ipynb)
+  constrained_recon.html   <- data/cs_multicoil.js   (8 channel k-space + coil maps, from Constrained_Reconstruction_Demo.ipynb)
 
 The data are downloaded from the same links the notebooks use. Each output file is a small JavaScript file
 that holds gzip-compressed binary data as base64 text, so the web pages can load it with a <script> tag even
@@ -11,8 +12,9 @@ when they are opened straight from disk (browsers do not allow fetch() for file:
 
 Usage (needs numpy and h5py, the same packages the notebooks use):
     python prepare_data.py                     # download and convert everything
-    python prepare_data.py --src ~/Downloads   # use brain_sim.tar / ReconExercise.tar (or their extracted files) already there
+    python prepare_data.py --src ~/Downloads   # use brain_sim.tar / ReconExercise.tar / multicoil8n.h5 already there
     python prepare_data.py --slice-step 3      # more brain slices (bigger file)
+    python prepare_data.py --only cs           # just one data set (brain, recon or cs)
 """
 import argparse
 import base64
@@ -31,16 +33,18 @@ import numpy as np
 
 BRAIN_URL = 'https://www.dropbox.com/scl/fi/uuf51rdqcb3ml44xt3uz5/brain_sim.tar?rlkey=t7plwqqr5i3qba66wbbw0i1z3&dl=1'
 RECON_URL = 'https://www.dropbox.com/s/1w1izrohybpwqaw/ReconExercise.tar?dl=1'
+CS_URL = 'https://www.dropbox.com/s/aihpudtdonm7dxd/multicoil8n.h5?dl=1'
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUT = os.path.join(HERE, '..', 'data')
 
 
-def find_files(pattern, tar_name, url, src, work):
-    """Return files matching `pattern`: look in --src first, then in a tar there, else download the tar."""
+def find_files(pattern, tar_name, url, src, work, required=None):
+    """Return files matching `pattern`: look in --src first, then in a tar there, else download the tar.
+    `required` is a file name that must be among the files found in --src for them to be used."""
     if src:
         found = sorted(glob.glob(os.path.join(src, '**', pattern), recursive=True))
-        if found:
+        if found and (required is None or required in [os.path.basename(f) for f in found]):
             return found
     tar_path = os.path.join(src, tar_name) if src else ''
     if not os.path.exists(tar_path):
@@ -66,7 +70,7 @@ def to_js(path, var_name, meta, raw_bytes):
 
 
 def prepare_brain(src, work, out_dir, slice_step, downsample):
-    files = find_files('*.h5', 'brain_sim.tar', BRAIN_URL, src, work)
+    files = find_files('*.h5', 'brain_sim.tar', BRAIN_URL, src, work, required='gradient.h5')
     grad_file = [f for f in files if os.path.basename(f) == 'gradient.h5'][0]
     tissue_files = [f for f in files if os.path.basename(f).startswith('subject54')]
 
@@ -142,19 +146,55 @@ def prepare_recon(src, work, out_dir):
     to_js(os.path.join(out_dir, 'recon_kspace.js'), 'RECON_DATA', meta, raw)
 
 
+def prepare_cs(src, work, out_dir):
+    found = sorted(glob.glob(os.path.join(src, '**', 'multicoil8n.h5'), recursive=True)) if src else []
+    if found:
+        path = found[0]
+    else:
+        path = os.path.join(work, 'multicoil8n.h5')
+        print('Downloading multicoil8n.h5 ...')
+        with urllib.request.urlopen(CS_URL) as r, open(path, 'wb') as f:
+            shutil.copyfileobj(r, f)
+    with h5py.File(path, 'r') as hf:
+        kspace = np.array(hf['kspace']).astype(np.complex64)   # [coils, kx, ky]
+        smaps = np.array(hf['smaps']).astype(np.complex64)     # [coils, x, y]
+
+    # The web page uses a power-of-2 FFT. If needed, zero-pad k-space to a power of 2. This keeps all the data
+    # (the image is just interpolated onto a finer grid); the smooth coil maps are interpolated the same way.
+    def pad_pow2(k):
+        pad = [(0, 0)] + [((p := (1 << (n - 1).bit_length()) - n) // 2, p - p // 2) for n in k.shape[1:]]
+        return np.pad(k, pad)
+    if any(n & (n - 1) for n in kspace.shape[1:]):
+        print(f'  zero-padding k-space {kspace.shape} to a power of 2')
+        scale = np.prod([(1 << (n - 1).bit_length()) / n for n in kspace.shape[1:]])
+        kspace = pad_pow2(kspace)
+        ks = np.fft.fftshift(np.fft.fft2(np.fft.ifftshift(smaps, axes=(1, 2))), axes=(1, 2))
+        smaps = scale * np.fft.fftshift(np.fft.ifft2(np.fft.ifftshift(pad_pow2(ks), axes=(1, 2))), axes=(1, 2))
+        smaps = smaps.astype(np.complex64)
+
+    raw = np.ascontiguousarray(kspace).view(np.float32).tobytes()
+    meta = {'shape': list(kspace.shape), 'smaps_offset': len(raw) // 4,
+            'note': 'float32 interleaved complex: k-space [coil][kx][ky], then coil maps [coil][x][y]'}
+    raw += np.ascontiguousarray(smaps).view(np.float32).tobytes()
+    print(f'  k-space {kspace.shape}, coil maps {smaps.shape}')
+    to_js(os.path.join(out_dir, 'cs_multicoil.js'), 'CS_DATA', meta, raw)
+
+
 if __name__ == '__main__':
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument('--src', default='', help='folder with already downloaded tar files or extracted data')
     p.add_argument('--out', default=DEFAULT_OUT, help='output folder (default: Web_Apps/data)')
     p.add_argument('--slice-step', type=int, default=6, help='keep every Nth brain slice (default 6)')
     p.add_argument('--downsample', type=int, default=1, help='shrink brain images by this factor (default 1)')
-    p.add_argument('--only', choices=['brain', 'recon'], help='prepare only one of the data sets')
+    p.add_argument('--only', choices=['brain', 'recon', 'cs'], help='prepare only one of the data sets')
     args = p.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
     src = os.path.expanduser(args.src) if args.src else ''
     with tempfile.TemporaryDirectory() as work:
-        if args.only != 'recon':
+        if args.only in (None, 'brain'):
             prepare_brain(src, work, args.out, args.slice_step, args.downsample)
-        if args.only != 'brain':
+        if args.only in (None, 'recon'):
             prepare_recon(src, work, args.out)
+        if args.only in (None, 'cs'):
+            prepare_cs(src, work, args.out)

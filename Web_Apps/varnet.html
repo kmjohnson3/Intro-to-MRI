@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Variational Network (Toy Example)</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <!-- TensorFlow.js: neural network training in the browser (uses the GPU through WebGL when it can) -->
+  <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Variational Network: A Toy Example</h1>
+</header>
+<main>
+  <p>This page trains a small neural network to reconstruct undersampled MRI data, right in your browser. It is a
+    toy/teaching example that roughly follows Hammernik K, Klatzer T, Kobler E, Recht MP, Sodickson DK, Pock T,
+    Knoll F. <a href="https://onlinelibrary.wiley.com/doi/epdf/10.1002/mrm.26977">Learning a variational network for
+    reconstruction of accelerated MRI data</a>. Magn Reson Med. 2018;79(6):3055&ndash;3071.</p>
+  <p>Major differences from the paper:</p>
+  <ul>
+    <li>Synthetic data: random circles with fake 4 channel sensitivity maps</li>
+    <li>Written with TensorFlow.js, with complex numbers stored as separate real and imaginary parts</li>
+    <li>The networks are much smaller so they train in a few minutes rather than days</li>
+  </ul>
+
+  <section class="demo">
+    <h2>The encoding operator</h2>
+    <p>In MRI the encoding operator is a Fourier transform of the image multiplied by a sensitivity map. The
+      sensitivity map is a smooth complex function that describes how each RF receiver (antenna) detects the signal.
+      In matrix form:</p>
+    <p class="eq">Ex = FSx = d + &epsilon;</p>
+    <ul>
+      <li>E is the encoding operator (N<sub>m</sub> &times; N<sub>x</sub>N<sub>y</sub>)</li>
+      <li>F is the Fourier transform operator (N<sub>m</sub> &times; N<sub>x</sub>N<sub>y</sub>N<sub>c</sub>)</li>
+      <li>S is a stack of diagonal sensitivity matrices (N<sub>x</sub>N<sub>y</sub>N<sub>c</sub> &times; N<sub>x</sub>N<sub>y</sub>)</li>
+      <li>N<sub>m</sub> is the number of measurements, N<sub>x</sub>, N<sub>y</sub> the image size, and N<sub>c</sub> = 4 the number of coils</li>
+    </ul>
+    <p>We never store these matrices: they are applied as operations. Here the Fourier transform is written as a
+      multiplication by a 64&times;64 DFT matrix along each axis, which the training code can differentiate.</p>
+  </section>
+
+  <section class="demo">
+    <h2>The data and the network</h2>
+    <p><b>Data.</b> Each training example is a 64&times;64 image of 1 to 10 random circles with a random linear phase.
+      k-space is generated with the encoding operator plus a little noise. A fixed sampling mask keeps a random half of
+      the k-space points plus a fully sampled 10&times;10 center (shown below). New random images are made for every
+      batch, so the network never sees the same example twice.</p>
+    <p><b>Unrolled network.</b> The reconstruction starts from the zero-filled image E<sup>H</sup>Md (M is the mask)
+      and repeats a fixed number of iterations of a gradient step plus a learned regularizer:</p>
+    <p class="eq">x<sub>i+1</sub> = x<sub>i</sub> &minus; s<sub>i</sub> E<sup>H</sup>M(Ex<sub>i</sub> &minus; d) + R<sub>i</sub>(x<sub>i</sub>)</p>
+    <p>Each iteration has its own step size s<sub>i</sub> and regularizer R<sub>i</sub>, both learned. A regularizer
+      (the "VarNet" block) has 9 channels. Each channel convolves the image with a learned 5&times;5 complex kernel
+      (normalized to zero mean), applies a learned activation function, and convolves back with a second kernel. The
+      activation is a sum of Gaussian radial basis functions, &phi;(z) = &sum;<sub>k</sub> c<sub>k</sub>
+      exp(&minus;(a<sub>k</sub>z + b<sub>k</sub>)<sup>2</sup>), applied to the real and imaginary parts. The channel
+      outputs are averaged.</p>
+    <p><b>Training.</b> The loss is the mean absolute difference from the fully sampled reconstruction, minimized with
+      the Adam optimizer. The validation loss is computed on a fixed batch the network is not trained on.</p>
+    <p><b>Things to try:</b> train with 1 unrolled iteration and then with 5. How much better is the network than the
+      zero-filled image? Look at the learned kernels and activation functions after training. Do they look like
+      anything familiar (edge detectors, smoothing)?</p>
+    <div class="row">
+      <div class="controls" id="c1"><div class="info" id="status"></div></div>
+      <div class="plots">
+        <div class="plot half" id="ploss"></div>
+        <div class="plot half" id="pmask"></div>
+        <div class="plot third" id="pzero"></div>
+        <div class="plot third" id="pnet"></div>
+        <div class="plot third" id="ptruth"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>What did the network learn?</h2>
+    <p>These update at the end of each epoch: the activation functions of the first iteration's regularizer, and the
+      real part of the 9 encoding kernels of the first and last iterations.</p>
+    <div class="row">
+      <div class="plots">
+        <div class="plot third" id="pact"></div>
+        <div class="plot third" id="pk1"></div>
+        <div class="plot third" id="pk2"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const N = 64;            // image size
+const NCOIL = 4;         // number of coils
+const CHANNELS = 9;      // channels in each VarNet block
+const KERNEL = 5;        // convolution kernel size
+const NRBF = 12;         // radial basis functions per activation (24 in the notebook; fewer saves memory)
+
+// ---------------------------------------------------------------
+// Complex numbers: {re, im} pairs of tensors
+// ---------------------------------------------------------------
+const cadd = (a, b) => ({ re: a.re.add(b.re), im: a.im.add(b.im) });
+const csub = (a, b) => ({ re: a.re.sub(b.re), im: a.im.sub(b.im) });
+const cmul = (a, b) => ({ re: a.re.mul(b.re).sub(a.im.mul(b.im)), im: a.re.mul(b.im).add(a.im.mul(b.re)) });
+const cconjmul = (a, b) => ({ re: a.re.mul(b.re).add(a.im.mul(b.im)), im: a.re.mul(b.im).sub(a.im.mul(b.re)) });  // conj(a) * b
+const cscale = (a, s) => ({ re: a.re.mul(s), im: a.im.mul(s) });   // s is real
+
+// ---------------------------------------------------------------
+// Encoding operators
+// ---------------------------------------------------------------
+// Centered DFT matrix (like fftshift(fft(ifftshift(x)))):  F[k][j] = exp(-+ 2 pi i (k - N/2)(j - N/2) / N)
+// The inverse includes the 1/N scale.
+function dft_matrix(inverse) {
+  const re = new Float32Array(N * N), im = new Float32Array(N * N);
+  const sign = inverse ? 1 : -1, scale = inverse ? 1 / N : 1;
+  for (let k = 0; k < N; k++) {
+    for (let j = 0; j < N; j++) {
+      const ang = sign * 2 * Math.PI * (k - N / 2) * (j - N / 2) / N;
+      re[k * N + j] = scale * Math.cos(ang);
+      im[k * N + j] = scale * Math.sin(ang);
+    }
+  }
+  return { re: tf.tensor2d(re, [N, N]), im: tf.tensor2d(im, [N, N]) };
+}
+const F = dft_matrix(false), FI = dft_matrix(true);
+
+// Multiply the last axis of x by the matrix M (M is symmetric, so x M = x M^T)
+function along_last(x, M) {
+  const shape = x.re.shape;
+  const xr = x.re.reshape([-1, N]), xi = x.im.reshape([-1, N]);
+  return { re: xr.matMul(M.re).sub(xi.matMul(M.im)).reshape(shape),
+           im: xr.matMul(M.im).add(xi.matMul(M.re)).reshape(shape) };
+}
+const swap = (x) => ({ re: x.re.transpose([0, 1, 3, 2]), im: x.im.transpose([0, 1, 3, 2]) });
+
+// 2D DFT of [batch, coil, N, N] data: along the last axis, then (after swapping axes) along the other
+function dft2(x, M) { return swap(along_last(swap(along_last(x, M)), M)); }
+
+// E: image [B,1,N,N] -> k-space [B,coils,N,N]
+function sense(maps, image) { return dft2(cmul(maps, image), F); }
+
+// E^H: k-space -> image (inverse DFT of each coil, multiply by conj(maps), sum over coils)
+function sense_adjoint(maps, data) {
+  const im = cconjmul(maps, dft2(data, FI));
+  return { re: im.re.sum(1, true), im: im.im.sum(1, true) };
+}
+
+// ---------------------------------------------------------------
+// Synthetic data
+// ---------------------------------------------------------------
+// Fake sensitivity maps: x, y, 1-x, 1-y, normalized so the sum of squares is 1
+function make_maps() {
+  const re = new Float32Array(NCOIL * N * N);
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const x = r / (N - 1), y = c / (N - 1);
+      const m = [x, y, 1 - x, 1 - y], norm = Math.hypot(...m);
+      m.forEach((v, k) => { re[k * N * N + r * N + c] = v / norm; });
+    }
+  }
+  return { re: tf.tensor4d(re, [1, NCOIL, N, N]), im: tf.zeros([1, NCOIL, N, N]) };
+}
+
+// An image of 1 to 10 random circles (overlapping, random intensity) with a random linear phase
+function random_circles(rand) {
+  const img = new Float32Array(N * N);
+  const nshapes = 1 + Math.floor(10 * rand());
+  for (let s = 0; s < nshapes; s++) {
+    for (let trial = 0; trial < 100; trial++) {     // try until the circle fits inside the image
+      const r = 1 + Math.floor(31 * rand()), cy = Math.floor((N - 2) * rand()), cx = Math.floor((N - 2) * rand());
+      if (cy - r < 0 || cx - r < 0 || cy + r >= N || cx + r >= N) continue;
+      const value = 1 + Math.floor(255 * rand());
+      for (let y = cy - r; y <= cy + r; y++)
+        for (let x = cx - r; x <= cx + r; x++)
+          if ((y - cy) ** 2 + (x - cx) ** 2 < r * r) img[y * N + x] = value;
+      break;
+    }
+  }
+  const max = Math.max(...img) || 1;
+  const a = 2 * Math.PI * rand();                   // direction of the linear phase
+  const re = new Float32Array(N * N), im = new Float32Array(N * N);
+  for (let y = 0; y < N; y++) {
+    for (let x = 0; x < N; x++) {
+      const xn = (2 * x + 1) / N - 1, yn = (2 * y + 1) / N - 1;
+      const phase = Math.cos(a) * xn - Math.sin(a) * yn;
+      re[y * N + x] = img[y * N + x] / max * Math.cos(phase);
+      im[y * N + x] = img[y * N + x] / max * Math.sin(phase);
+    }
+  }
+  return { re, im };
+}
+
+// A batch of images and their noisy k-space data
+function make_batch(B, rand) {
+  const re = new Float32Array(B * N * N), im = new Float32Array(B * N * N);
+  for (let b = 0; b < B; b++) {
+    const img = random_circles(rand);
+    re.set(img.re, b * N * N); im.set(img.im, b * N * N);
+  }
+  const image = { re: tf.tensor4d(re, [B, 1, N, N]), im: tf.tensor4d(im, [B, 1, N, N]) };
+  const data = sense(maps, image);
+  const noise = 1e-4;
+  return { re: data.re.add(tf.randomNormal(data.re.shape, 0, noise)), im: data.im.add(tf.randomNormal(data.im.shape, 0, noise)) };
+}
+
+// Sampling mask: a random half of the points plus a fully sampled 10 x 10 center
+function make_mask() {
+  const rand = seededRandom(3), m = new Float32Array(N * N);
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++)
+      m[y * N + x] = (rand() < 0.5 || (Math.abs(y - N / 2 + 0.5) < 5 && Math.abs(x - N / 2 + 0.5) < 5)) ? 1 : 0;
+  return tf.tensor4d(m, [1, 1, N, N]);
+}
+
+// ---------------------------------------------------------------
+// The network
+// ---------------------------------------------------------------
+const uniform = (shape, bound) => tf.variable(tf.randomUniform(shape, -bound, bound));
+
+// Parameters of one VarNet block (one unrolled iteration). Initial values follow PyTorch's defaults.
+function make_block() {
+  return {
+    scale: tf.variable(tf.scalar(1.0)),                         // step size of the gradient step
+    enc_r: uniform([KERNEL, KERNEL, 1, CHANNELS], 0.2),         // encoding kernels (real and imaginary)
+    enc_i: uniform([KERNEL, KERNEL, 1, CHANNELS], 0.2),
+    dec_r: uniform([KERNEL, KERNEL, 1, CHANNELS], 0.2),         // decoding kernels
+    dec_i: uniform([KERNEL, KERNEL, 1, CHANNELS], 0.2),
+    rbf_a: uniform([CHANNELS, NRBF], 1),                        // activation: sum_k c_k exp(-(a_k z + b_k)^2)
+    rbf_b: uniform([CHANNELS, NRBF], 1),
+    rbf_c: uniform([CHANNELS, NRBF], 1 / Math.sqrt(NRBF)),
+  };
+}
+
+// Kernel normalization: zero mean, divided by the sum of squares (separately for each channel)
+function normalize(w) {
+  const z = w.sub(w.mean([0, 1, 2], true));
+  return z.div(z.square().sum([0, 1, 2], true));
+}
+
+// Radial basis activation applied to [B, N, N, CHANNELS]
+function activation(p, z) {
+  const t = z.expandDims(4).mul(p.rbf_a).add(p.rbf_b);     // [B, N, N, CHANNELS, NRBF]
+  return tf.exp(t.square().neg()).mul(p.rbf_c).sum(4);
+}
+
+// One VarNet regularizer: complex conv -> activation -> complex transposed conv, averaged over channels
+function varnet(p, image) {
+  const B = image.re.shape[0];
+  const xr = image.re.reshape([B, N, N, 1]), xi = image.im.reshape([B, N, N, 1]);
+  const conv = (x, w) => tf.conv2d(x, w, 1, 'same');
+  const deconv = (x, w) => tf.conv2dTranspose(x, w, [B, N, N, 1], 1, 'same');
+
+  const wr = normalize(p.enc_r), wi = normalize(p.enc_i);
+  const er = conv(xr, wr).sub(conv(xi, wi)), ei = conv(xi, wr).add(conv(xr, wi));   // complex convolution
+  const ar = activation(p, er), ai = activation(p, ei);
+  const vr = normalize(p.dec_r), vi = normalize(p.dec_i);
+  const dr = deconv(ar, vr).sub(deconv(ai, vi)), di = deconv(ai, vr).add(deconv(ar, vi));
+  return { re: dr.div(CHANNELS).reshape([B, 1, N, N]), im: di.div(CHANNELS).reshape([B, 1, N, N]) };
+}
+
+// Unrolled reconstruction: start from the zero-filled image, then gradient step + learned regularizer
+function unrolled_network(blocks, kspace) {
+  const d = cscale(kspace, mask);                 // the sampled data, M d
+  let image = sense_adjoint(maps, d);
+  for (const p of blocks) {
+    const old = image;
+    const residual = csub(cscale(sense(maps, old), mask), d);          // M E x - M d
+    image = csub(old, cscale(sense_adjoint(maps, residual), p.scale)); // x - s E^H M (E x - d)
+    image = cadd(image, varnet(p, old));                               // + R(x)
+  }
+  return image;
+}
+
+// Mean absolute (complex) difference
+function loss_fcn(truth, image) {
+  const d = csub(truth, image);
+  return tf.sqrt(d.re.square().add(d.im.square()).add(1e-12)).mean();
+}
+
+// ---------------------------------------------------------------
+// Training
+// ---------------------------------------------------------------
+const maps = make_maps();
+const mask = make_mask();
+const BATCH = 4, STEPS_PER_EPOCH = 25;
+let blocks = [], optimizer = null, val = null, history = { train: [], val: [] };
+let training = false, trainId = 0;
+
+const c1 = {};
+c1.iter = addSlider('c1', { label: 'Unrolled iterations', min: 1, max: 10, step: 1, value: 5 }, reset);
+c1.epochs = addSlider('c1', { label: 'Epochs to train', min: 1, max: 50, step: 1, value: 10 });
+c1.lr = addSlider('c1', { label: 'log<sub>10</sub>(learning rate)', min: -4, max: -1, step: 0.5, value: -3 }, reset);
+addButton('c1', 'Train', train);
+addButton('c1', 'Stop', () => { trainId++; });
+addButton('c1', 'Reset network', reset);
+$('c1').appendChild($('status'));
+
+function status(text) { $('status').textContent = `Backend: ${tf.getBackend()}\n` + text; }
+
+function reset() {
+  trainId++;
+  blocks.forEach(p => Object.values(p).forEach(v => v.dispose()));
+  if (optimizer) optimizer.dispose();
+  blocks = Array.from({ length: +c1.iter.value }, make_block);
+  optimizer = tf.train.adam(Math.pow(10, +c1.lr.value));
+  history = { train: [], val: [] };
+  show_results();
+  status(`Network reset: ${blocks.length} unrolled iterations, ${count_parameters()} parameters.\nPress Train.`);
+}
+
+function count_parameters() {
+  return blocks.reduce((n, p) => n + Object.values(p).reduce((m, v) => m + v.size, 0), 0);
+}
+
+async function train() {
+  const id = ++trainId;
+  const vars = blocks.flatMap(p => Object.values(p));
+  const rand = seededRandom(1000 + history.train.length);   // new random images every epoch
+  const epochs = +c1.epochs.value;
+  for (let e = 0; e < epochs; e++) {
+    let sum = 0;
+    const t0 = performance.now();
+    for (let step = 0; step < STEPS_PER_EPOCH; step++) {
+      if (id !== trainId) { status('Stopped.'); return; }   // Stop or Reset was pressed
+      const loss = tf.tidy(() => {
+        const kspace = make_batch(BATCH, rand);
+        const truth = sense_adjoint(maps, kspace);     // fully sampled reconstruction
+        return optimizer.minimize(() => loss_fcn(truth, unrolled_network(blocks, kspace)), true, vars);
+      });
+      sum += (await loss.data())[0];
+      loss.dispose();
+      status(`Epoch ${history.train.length + 1}, step ${step + 1} of ${STEPS_PER_EPOCH}\n` +
+             `${((performance.now() - t0) / (step + 1)).toFixed(0)} ms per step`);
+      await tf.nextFrame();
+    }
+    if (id !== trainId) { status('Stopped.'); return; }
+    history.train.push(sum / STEPS_PER_EPOCH);
+    history.val.push(tf.tidy(() => loss_fcn(val.truth, unrolled_network(blocks, val.kspace)).dataSync()[0]));
+    show_results();
+  }
+  status(`Trained ${history.train.length} epochs.\nTrain loss ${history.train.at(-1).toFixed(4)}, validation loss ${history.val.at(-1).toFixed(4)}`);
+}
+
+// ---------------------------------------------------------------
+// Display
+// ---------------------------------------------------------------
+function show_magnitude(div, image, title) {
+  const re = image.re.slice([0, 0, 0, 0], [1, 1, N, N]).dataSync(), im = image.im.slice([0, 0, 0, 0], [1, 1, N, N]).dataSync();
+  const mag = new Float64Array(N * N).map((_, i) => Math.hypot(re[i], im[i]));
+  showImage(div, mag, N, N, { title, zmin: 0, zmax: 1.1 });
+}
+
+// Show 9 kernels [5, 5, 1, 9] as a 3 x 3 grid of tiles with gaps
+function show_kernels(div, w, title) {
+  const v = w.arraySync(), T = KERNEL + 1, size = 3 * T - 1;
+  const img = new Float64Array(size * size).fill(NaN);
+  for (let f = 0; f < CHANNELS; f++) {
+    const oy = Math.floor(f / 3) * T, ox = (f % 3) * T;
+    for (let y = 0; y < KERNEL; y++) for (let x = 0; x < KERNEL; x++) img[(oy + y) * size + ox + x] = v[y][x][0][f];
+  }
+  showImage(div, img, size, size, { title, colorscale: 'RdBu' });
+}
+
+function show_results() {
+  tf.tidy(() => {
+    const zero = sense_adjoint(maps, cscale(val.kspace, mask));
+    show_magnitude('pzero', zero, 'Zero-filled reconstruction');
+    show_magnitude('pnet', unrolled_network(blocks, val.kspace), 'Network reconstruction');
+    show_magnitude('ptruth', val.truth, 'Truth (fully sampled)');
+
+    // Activation functions of the first block, for real inputs from -10 to 10
+    const x = linspace(-10, 10, 200);
+    const p = blocks[0];
+    const out = activation(p, tf.tensor4d(Float32Array.from(x), [1, 1, 200, 1]).tile([1, 1, 1, CHANNELS])).arraySync()[0][0];
+    plot('pact', Array.from({ length: CHANNELS }, (_, f) => line(x, out.map(row => row[f]), `channel ${f + 1}`, { showlegend: false })),
+         { title: 'Activation functions (first iteration)', xaxis: { title: 'input' }, yaxis: { title: 'output' } });
+    show_kernels('pk1', blocks[0].enc_r, 'Kernels, first iteration');
+    show_kernels('pk2', blocks[blocks.length - 1].enc_r, 'Kernels, last iteration');
+  });
+  const ep = history.train.map((_, i) => i + 1);
+  plot('ploss', [line(ep, history.train, 'Train loss', { mode: 'lines+markers' }), line(ep, history.val, 'Validation loss', { mode: 'lines+markers' })],
+       { xaxis: { title: 'Epoch' }, yaxis: { title: 'Loss', rangemode: 'tozero' } });
+}
+
+// Validation data: a fixed batch made with its own seed
+val = tf.tidy(() => {
+  const kspace = make_batch(BATCH, seededRandom(1));
+  return { kspace, truth: sense_adjoint(maps, kspace) };
+});
+showImage('pmask', mask.dataSync(), N, N, { title: 'Sampling mask (white = sampled)', zmin: 0, zmax: 1 });
+reset();
+</script>
+</body>
+</html>

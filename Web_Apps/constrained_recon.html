@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Constrained Reconstruction</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Constrained Reconstruction (Parallel Imaging and Compressed Sensing)</h1>
+</header>
+<main>
+  <p>This page provides hands-on experience with compressed-sensing-like constrained reconstructions of a single
+    slice from an 8 channel coil. When you change a reconstruction parameter, first think about what you expect
+    the change to be.</p>
+  <p><b>Objectives</b></p>
+  <ul>
+    <li>Reconstruct images using constrained reconstructions</li>
+    <li>Understand the tradeoffs and failure modes of constrained reconstructions</li>
+    <li>Explore different regularization methods</li>
+  </ul>
+  <div id="loading" class="note">Loading the k-space data&hellip;</div>
+  <div id="nodata" class="warning" style="display:none">
+    The data file <code>data/cs_multicoil.js</code> was not found. Create it once by running
+    <code>python Web_Apps/tools/prepare_data.py --only cs</code> (needs numpy and h5py), then reload this page.
+  </div>
+
+  <section class="demo">
+    <h2>The reconstruction</h2>
+    <p><b>Subsampling.</b> The same options as the <a href="recon_real_data.html">reconstruction page</a>:
+      a stride in y (larger &Delta;k<sub>y</sub>), a smaller k<sub>max</sub> in x and y, and random sampling that
+      keeps this fraction of the k-space points (the central 5% is always kept). The random pattern is the same every
+      time.</p>
+    <p><b>Forward and adjoint model.</b> The forward model E multiplies the image by each coil's sensitivity map and
+      Fourier transforms it. The adjoint E<sup>H</sup> inverse Fourier transforms each coil and sums them, weighted by
+      the conjugate of the maps.</p>
+    <p><b>Gradient descent.</b> For the linear problem Loss(x) = ||Ex &minus; d||<sub>2</sub><sup>2</sup>,
+      the gradient is E<sup>H</sup>(Ex &minus; d). We step downhill:</p>
+    <p class="eq">x<sub>n+1</sub> = x<sub>n</sub> &minus; &alpha; E<sup>H</sup>(Ex<sub>n</sub> &minus; d), &nbsp;&nbsp;&alpha; = 1</p>
+    <p><b>Alternating minimization with proximal operators.</b> A proximal operator minimizes
+      g(x) + &frac12;||x &minus; x<sub>0</sub>||<sub>2</sub><sup>2</sup>, where g(x) is the function we want small. The
+      second term keeps the solution from wandering away from the starting point x<sub>0</sub> (minimizing ||x||<sub>1</sub>
+      alone would just give x = 0). Each iteration takes two steps:</p>
+    <ul>
+      <li>a gradient descent step for the data (the linear part)</li>
+      <li>a proximal step for the regularization: <b>L1</b> is soft thresholding (shrink every value toward zero by
+        &lambda;), and <b>L2</b> scales every value by 1/(1+&lambda;)</li>
+    </ul>
+    <p><b>Transforms.</b> The regularization can be applied to the image itself (None), to <b>wavelet</b>
+      coefficients (a multi-scale transform that compresses images well), or to <b>edges</b> (an undecimated Haar
+      transform, which approximates total variation).</p>
+    <p><b>Things to try:</b> set the stride to 2 or more, or random sampling to 0.25, and increase the iterations.
+      What does each iteration do with &lambda; very small (plain iterative SENSE)? Then switch to L1 with the edge
+      transform and sweep &lambda;. What happens when &lambda; is too large? Updates happen when you release a slider.
+      The image updates every few iterations so you can watch it converge.</p>
+    <div class="row">
+      <div class="controls" id="c1"><div class="info" id="status1"></div></div>
+      <div class="plots">
+        <div class="plot" id="pimg" style="height: 620px"></div>
+        <div class="plot half" id="pk"></div>
+        <div class="plot half" id="perr"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>Comparisons</h2>
+    <p>These run the comparisons from the notebook. Each one runs several reconstructions, so it can take a while.
+      Fewer iterations make them faster.</p>
+    <ul>
+      <li><b>Sampling:</b> regular stride 4 vs. random 25% sampling, reconstructed with one gradient step (standard),
+        many steps (SENSE), and many steps with L1 edge regularization (L1-SENSE, &lambda; = 10<sup>&minus;6</sup>).</li>
+      <li><b>&lambda;:</b> L1-SENSE of the random 25% data for &lambda; from 10<sup>&minus;10</sup> to 10<sup>&minus;5</sup>.
+        The trade-off between the two errors (the "L-curve") and low, medium and high &lambda; images.</li>
+      <li><b>Transforms:</b> no transform vs. edges vs. wavelets, with L1 and &lambda; = 10<sup>&minus;6</sup>.</li>
+    </ul>
+    <div class="row">
+      <div class="controls" id="c2"><div class="info" id="status2"></div></div>
+      <div class="plots" id="compare_plots">
+        <div class="plot third" id="pc0"></div><div class="plot third" id="pc1"></div><div class="plot third" id="pc2"></div>
+        <div class="plot third" id="pc3"></div><div class="plot third" id="pc4"></div><div class="plot third" id="pc5"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Loaded last so the page shows while this large file downloads -->
+<script src="data/cs_multicoil.js"></script>
+<script>
+const D = window.CS_DATA;
+let NC, NX, NY, NPIX;   // coils, rows (kx), columns (ky), pixels
+let kdata, smaps;       // per coil {re, im}: k-space data and sensitivity maps
+
+const zeros = () => ({ re: new Float64Array(NPIX), im: new Float64Array(NPIX) });
+
+// ---------------------------------------------------------------
+// Sampling
+// ---------------------------------------------------------------
+// Returns a mask (1 = sampled) used for every coil
+function undersample_data(acc_y, kmax_x, kmax_y, random_fraction) {
+  const mask = new Float64Array(NPIX);
+  const rand = seededRandom(0);     // the same "random" pattern every time
+  for (let r = 0; r < NX; r++) {
+    const kx = -1 + 2 * r / (NX - 1);
+    for (let c = 0; c < NY; c++) {
+      const ky = -1 + 2 * c / (NY - 1);
+      let keep = c % acc_y === 0                                   // regular: change delta k
+              && Math.abs(kx / kmax_x) < 1 && Math.abs(ky / kmax_y) < 1;   // sub-section: change kmax
+      if (random_fraction < 1) {
+        // random points, but always keep the center of k-space
+        keep = keep && (rand() < random_fraction || Math.hypot(kx, ky) < 0.05);
+      }
+      mask[r * NY + c] = keep ? 1 : 0;
+    }
+  }
+  return mask;
+}
+
+// ---------------------------------------------------------------
+// Forward and adjoint model
+// ---------------------------------------------------------------
+// E: image -> k-space of each coil  ( F * S_c * image )
+function fourier_transform(image) {
+  return smaps.map(S => {
+    const k = zeros();
+    for (let i = 0; i < NPIX; i++) {
+      k.re[i] = S.re[i] * image.re[i] - S.im[i] * image.im[i];
+      k.im[i] = S.re[i] * image.im[i] + S.im[i] * image.re[i];
+    }
+    fft2cInPlace(k.re, k.im, NY, NX, false);
+    return k;
+  });
+}
+
+// E^H: k-space of each coil -> image  ( sum over coils of conj(S_c) * inverse F )
+// (it overwrites the k-space arrays it is given)
+function adjoint_fourier_transform(kspace) {
+  const image = zeros();
+  kspace.forEach((k, c) => {
+    fft2cInPlace(k.re, k.im, NY, NX, true);
+    const S = smaps[c];
+    for (let i = 0; i < NPIX; i++) {
+      image.re[i] += S.re[i] * k.re[i] + S.im[i] * k.im[i];
+      image.im[i] += S.re[i] * k.im[i] - S.im[i] * k.re[i];
+    }
+  });
+  return image;
+}
+
+// One gradient descent step:  image - alpha * E^H (E image - d), only where data was sampled
+function gradient_descent(image, mask, kspace, alpha = 1.0) {
+  const generated = fourier_transform(image);          // Ex
+  let error = 0;
+  generated.forEach((k, c) => {
+    for (let i = 0; i < NPIX; i++) {
+      k.re[i] = mask[i] * (k.re[i] - kspace[c].re[i]);   // mask * (Ex - d)
+      k.im[i] = mask[i] * (k.im[i] - kspace[c].im[i]);
+      error += k.re[i] ** 2 + k.im[i] ** 2;
+    }
+  });
+  const gradient = adjoint_fourier_transform(generated);
+  for (let i = 0; i < NPIX; i++) {
+    image.re[i] -= alpha * gradient.re[i];
+    image.im[i] -= alpha * gradient.im[i];
+  }
+  return error;
+}
+
+// ---------------------------------------------------------------
+// Proximal operators (applied to complex values)
+// ---------------------------------------------------------------
+// L1 (sum of magnitudes): soft thresholding, shrink each magnitude by lamda
+function l1_prox(x, lamda) {
+  for (let i = 0; i < x.re.length; i++) {
+    const mag = Math.hypot(x.re[i], x.im[i]);
+    const scale = mag > lamda ? (mag - lamda) / mag : 0;
+    x.re[i] *= scale; x.im[i] *= scale;
+  }
+  return x;
+}
+
+// L2 (sum of squares): scaling
+function l2_prox(x, lamda) {
+  for (let i = 0; i < x.re.length; i++) { x.re[i] /= 1 + lamda; x.im[i] /= 1 + lamda; }
+  return x;
+}
+
+// ---------------------------------------------------------------
+// Transforms (applied to the real and imaginary parts separately)
+// ---------------------------------------------------------------
+// Orthogonal Daubechies-4 wavelet with periodic boundaries, 4 levels (Mallat layout: same size as the image)
+const DB4 = [-0.010597401784997278, 0.032883011666982945, 0.030841381835986965, -0.18703481171888114,
+             -0.02798376941698385, 0.6308807679295904, 0.7148465705525415, 0.23037781330885523];
+const DB4_HI = DB4.map((_, k) => (k % 2 ? -1 : 1) * DB4[DB4.length - 1 - k]);
+
+// One level along a line of n values read with stride `step` starting at `start`
+function wavelet_step(data, start, step, n, inverse) {
+  const x = new Float64Array(n), half = n / 2;
+  for (let i = 0; i < n; i++) x[i] = data[start + i * step];
+  const out = new Float64Array(n);
+  for (let i = 0; i < half; i++) {
+    for (let k = 0; k < DB4.length; k++) {
+      const j = (2 * i + k) % n;
+      if (!inverse) {               // analysis: low pass -> first half, high pass -> second half
+        out[i] += DB4[k] * x[j];
+        out[half + i] += DB4_HI[k] * x[j];
+      } else {                      // synthesis: the transpose (the transform is orthogonal)
+        out[j] += DB4[k] * x[i] + DB4_HI[k] * x[half + i];
+      }
+    }
+  }
+  for (let i = 0; i < n; i++) data[start + i * step] = out[i];
+}
+
+function wavelet2d(img, inverse) {
+  const a = Float64Array.from(img);
+  let levels = 0;
+  while (levels < 4 && (NX >> (levels + 1)) >= 8 && (NY >> (levels + 1)) >= 8) levels++;
+  const order = [...Array(levels).keys()];
+  for (const L of inverse ? order.reverse() : order) {
+    const nr = NX >> L, nc = NY >> L;   // the top-left block still being transformed
+    const rows = () => { for (let r = 0; r < nr; r++) wavelet_step(a, r * NY, 1, nc, inverse); };
+    const cols = () => { for (let c = 0; c < nc; c++) wavelet_step(a, c, NY, nr, inverse); };
+    if (!inverse) { rows(); cols(); } else { cols(); rows(); }
+  }
+  return a;
+}
+
+const wavelet_transform = {
+  forward: (x) => ({ re: wavelet2d(x.re, false), im: wavelet2d(x.im, false) }),
+  backward: (x) => ({ re: wavelet2d(x.re, true), im: wavelet2d(x.im, true) }),
+};
+
+// Edges: undecimated (shift invariant) Haar transform, one level, periodic boundaries.
+// Each pixel gets 4 coefficients: average (LL) and differences along x (HL), y (LH) and both (HH).
+function haar_along(x, dirRows, inverse) {
+  // forward: x -> [low, high];  inverse: [low, high] -> x
+  const s = Math.SQRT1_2;
+  const idx = (r, c) => ((r + NX) % NX) * NY + (c + NY) % NY;
+  const next = (r, c) => dirRows ? idx(r + 1, c) : idx(r, c + 1);
+  const prev = (r, c) => dirRows ? idx(r - 1, c) : idx(r, c - 1);
+  if (!inverse) {
+    const lo = new Float64Array(NPIX), hi = new Float64Array(NPIX);
+    for (let r = 0; r < NX; r++) for (let c = 0; c < NY; c++) {
+      const i = idx(r, c), j = next(r, c);
+      lo[i] = s * (x[i] + x[j]); hi[i] = s * (x[i] - x[j]);
+    }
+    return [lo, hi];
+  }
+  const [lo, hi] = x, out = new Float64Array(NPIX);
+  for (let r = 0; r < NX; r++) for (let c = 0; c < NY; c++) {
+    const i = idx(r, c), p = prev(r, c);
+    out[i] = 0.5 * s * ((lo[i] + hi[i]) + (lo[p] - hi[p]));   // average of the two reconstructions
+  }
+  return out;
+}
+
+function edge2d_forward(img) {
+  const [L, H] = haar_along(img, false, false);           // along y (columns)
+  const [LL, LH] = haar_along(L, true, false);            // along x (rows)
+  const [HL, HH] = haar_along(H, true, false);
+  const out = new Float64Array(4 * NPIX);
+  [LL, LH, HL, HH].forEach((b, k) => out.set(b, k * NPIX));
+  return out;
+}
+
+function edge2d_backward(coef) {
+  const band = (k) => coef.subarray(k * NPIX, (k + 1) * NPIX);
+  const L = haar_along([band(0), band(1)], true, true);
+  const H = haar_along([band(2), band(3)], true, true);
+  return haar_along([L, H], false, true);
+}
+
+const edge_transform = {
+  forward: (x) => ({ re: edge2d_forward(x.re), im: edge2d_forward(x.im) }),
+  backward: (x) => ({ re: edge2d_backward(x.re), im: edge2d_backward(x.im) }),
+};
+
+// ---------------------------------------------------------------
+// Iterative reconstruction: gradient step, then proximal step on the transformed image
+// ---------------------------------------------------------------
+// onUpdate(image, error_kspace, error_constraint, iteration) is called every few iterations.
+// The loop pauses briefly every 2 iterations so the page stays responsive; it stops if isCancelled() is true.
+async function iterative_sense(mask, kspace, iterations, lamda, transform, proximal, onUpdate, isCancelled) {
+  let image = zeros();          // initial guess of zeros
+  const error_kspace = [], error_constraint = [];
+
+  for (let iter = 0; iter < iterations; iter++) {
+    error_kspace.push(gradient_descent(image, mask, kspace));
+
+    let coef = transform ? transform.forward(image) : image;
+    coef = proximal(coef, lamda);
+    let sum = 0;
+    for (let i = 0; i < coef.re.length; i++) sum += Math.hypot(coef.re[i], coef.im[i]);
+    error_constraint.push(sum);
+    image = transform ? transform.backward(coef) : coef;
+
+    if (onUpdate && (iter % 5 === 4 || iter === iterations - 1)) onUpdate(image, error_kspace, error_constraint, iter + 1);
+    if (iter % 2 === 1) {
+      await new Promise(r => setTimeout(r, 0));
+      if (isCancelled && isCancelled()) return null;
+    }
+  }
+  return { image, error_kspace, error_constraint };
+}
+
+// ---------------------------------------------------------------
+// Display helpers
+// ---------------------------------------------------------------
+// |image| rotated 90 degrees clockwise (as in the notebook), optionally cropping `crop` pixels from each edge
+function display_image(image, crop = 0) {
+  const R = NX - 2 * crop, C = NY - 2 * crop;
+  const out = new Float64Array(R * C);     // rotated: C rows, R columns
+  for (let r = 0; r < R; r++) {
+    for (let c = 0; c < C; c++) {
+      const i = (r + crop) * NY + c + crop;
+      out[c * R + (R - 1 - r)] = Math.hypot(image.re[i], image.im[i]);
+    }
+  }
+  return { data: out, nx: R, ny: C, zmax: 8 * meanOf(out) };
+}
+
+function show(div, image, title, crop = 0) {
+  const d = display_image(image, crop);
+  showImage(div, d.data, d.nx, d.ny, { title, zmin: 0, zmax: d.zmax });
+}
+
+function apply_mask(mask) {
+  return kdata.map(k => ({ re: k.re.map((v, i) => v * mask[i]), im: k.im.map((v, i) => v * mask[i]) }));
+}
+
+// ---------------------------------------------------------------
+// Interactive reconstruction
+// ---------------------------------------------------------------
+const c1 = {}, c2 = {};
+let runId = 0;
+
+async function sample_and_plot() {
+  const id = ++runId;
+  const mask = undersample_data(+c1.accY.value, +c1.kmaxX.value, +c1.kmaxY.value, +c1.rand.value);
+  const kspace_us = apply_mask(mask);
+
+  const logk = kspace_us[0].re.map((r, i) => Math.log(1e-7 + Math.hypot(r, kspace_us[0].im[i])));
+  showImage('pk', logk, NY, NX, { title: 'Subsampled k-space (coil 1)', zmin: Math.log(1e-7) + 1 });
+
+  const transform = { None: null, Wavelet: wavelet_transform, Edge: edge_transform }[c1.transform.value];
+  const prox = c1.norm.value === '1' ? l1_prox : l2_prox;
+  const lamda = Math.pow(10, +c1.lamda.value);
+  const iterations = +c1.iter.value;
+  const t0 = performance.now();
+
+  await iterative_sense(mask, kspace_us, iterations, lamda, transform, prox, (image, ek, ec, n) => {
+    show('pimg', image, `Reconstructed image (iteration ${n})`);
+    const it = ek.map((_, i) => i + 1);
+    plot('perr', [line(it, ek, 'Error k-space'), line(it, ec, 'Error constraint')],
+         { xaxis: { title: 'Iteration' }, yaxis: { title: 'Error', type: 'log', exponentformat: 'power' } });
+    $('status1').textContent = `Iteration ${n} of ${iterations}\n${((performance.now() - t0) / n).toFixed(0)} ms per iteration`;
+  }, () => id !== runId);
+}
+
+// ---------------------------------------------------------------
+// Comparisons
+// ---------------------------------------------------------------
+let compareId = 0;
+
+function clear_compare(n) {
+  for (let i = 0; i < 6; i++) {
+    $('pc' + i).style.display = i < n ? '' : 'none';
+    if (i < n) Plotly.purge($('pc' + i));
+  }
+}
+
+async function run_compare(study) {
+  const id = ++compareId;
+  const N = +c2.iter.value;
+  const status = (t) => { $('status2').textContent = t; };
+  const cancelled = () => id !== compareId;
+  const recon = async (mask, iters, lamda, transform, label) => {
+    status(`Running ${label} ...`);
+    const r = await iterative_sense(mask, apply_mask(mask), iters, lamda, transform, l1_prox, null, cancelled);
+    return r;
+  };
+  const regular = undersample_data(4, 1, 1, 1), random = undersample_data(1, 1, 1, 0.25);
+
+  if (study === 'sampling') {
+    clear_compare(6);
+    for (const [row, mask, name] of [[0, regular, 'Stride 4'], [1, random, 'Random 25%']]) {
+      const runs = [[1, 0, 'Standard'], [N, 0, 'SENSE'], [N, 1e-6, 'L1 - SENSE']];
+      for (let k = 0; k < 3; k++) {
+        const [iters, lamda, title] = runs[k];
+        const r = await recon(mask, iters, lamda, edge_transform, `${name}: ${title}`);
+        if (!r) return;
+        show('pc' + (3 * row + k), r.image, `${name}: ${title}`, 32);
+      }
+    }
+  } else if (study === 'lamda') {
+    clear_compare(4);
+    const lamdas = linspace(-10, -5, 10).map(p => Math.pow(10, p));
+    const ek = [], ec = [], images = [];
+    for (let i = 0; i < lamdas.length; i++) {
+      const r = await recon(random, N, lamdas[i], edge_transform, `lamda ${i + 1} of ${lamdas.length} (${lamdas[i].toExponential(1)})`);
+      if (!r) return;
+      ek.push(r.error_kspace[N - 1]); ec.push(r.error_constraint[N - 1]); images.push(r.image);
+      plot('pc0', [line(ek, ec, '', { mode: 'lines+markers', text: lamdas.slice(0, ek.length).map(l => 'lamda = ' + l.toExponential(1)) })],
+           { title: 'L-curve', showlegend: false, xaxis: { title: 'Error k-space' }, yaxis: { title: 'Error constraint' } });
+    }
+    show('pc1', images[0], `Low lamda (${lamdas[0].toExponential(0)})`, 32);
+    show('pc2', images[lamdas.length - 3], `Medium lamda (${lamdas[lamdas.length - 3].toExponential(1)})`, 32);
+    show('pc3', images[lamdas.length - 1], `High lamda (${lamdas[lamdas.length - 1].toExponential(0)})`, 32);
+  } else {
+    clear_compare(3);
+    const transforms = [[null, 'None'], [edge_transform, 'Edge'], [wavelet_transform, 'Wavelet']];
+    for (let k = 0; k < 3; k++) {
+      const r = await recon(random, N, 1e-6, transforms[k][0], transforms[k][1]);
+      if (!r) return;
+      show('pc' + k, r.image, transforms[k][1], 32);
+    }
+  }
+  status('Done');
+}
+
+// ---------------------------------------------------------------
+// Load the data and build the controls
+// ---------------------------------------------------------------
+async function start() {
+  if (!D) { $('loading').style.display = 'none'; $('nodata').style.display = 'block'; return; }
+  const all = new Float32Array(await decodeGzipBase64(D.data));
+  $('loading').style.display = 'none';
+  [NC, NX, NY] = D.shape;
+  NPIX = NX * NY;
+
+  // Unpack per coil, normalized to a maximum magnitude of 1 (this allows a step size of 1)
+  const unpack = (offset) => {
+    const coils = [];
+    let max = 0;
+    for (let c = 0; c < NC; c++) {
+      const z = zeros();
+      for (let i = 0; i < NPIX; i++) {
+        z.re[i] = all[offset + 2 * (c * NPIX + i)];
+        z.im[i] = all[offset + 2 * (c * NPIX + i) + 1];
+        max = Math.max(max, Math.hypot(z.re[i], z.im[i]));
+      }
+      coils.push(z);
+    }
+    coils.forEach(z => { for (let i = 0; i < NPIX; i++) { z.re[i] /= max; z.im[i] /= max; } });
+    return coils;
+  };
+  kdata = unpack(0);
+  smaps = unpack(D.smaps_offset);
+
+  const slow = { live: false };
+  c1.iter      = addSlider('c1', { label: 'Iterations', min: 1, max: 200, step: 1, value: 20, ...slow }, sample_and_plot);
+  c1.accY      = addSlider('c1', { label: 'Stride in y', min: 1, max: 4, step: 1, value: 1, ...slow }, sample_and_plot);
+  c1.kmaxX     = addSlider('c1', { label: 'k<sub>max</sub> x', min: 0.1, max: 1, step: 0.1, value: 1, ...slow }, sample_and_plot);
+  c1.kmaxY     = addSlider('c1', { label: 'k<sub>max</sub> y', min: 0.1, max: 1, step: 0.1, value: 1, ...slow }, sample_and_plot);
+  c1.rand      = addSlider('c1', { label: 'Random sampling fraction', min: 0.1, max: 1, step: 0.05, value: 1, ...slow }, sample_and_plot);
+  c1.lamda     = addSlider('c1', { label: 'log<sub>10</sub>(&lambda;)', min: -10, max: 0, step: 0.5, value: -6, ...slow }, sample_and_plot);
+  c1.norm      = addSelect('c1', { label: 'Norm', options: [['1', 'L1'], ['2', 'L2']], value: '1' }, sample_and_plot);
+  c1.transform = addSelect('c1', { label: 'Spatial transform', options: [['None', 'None'], ['Wavelet', 'Wavelet'], ['Edge', 'Edge']], value: 'None' }, sample_and_plot);
+  $('c1').appendChild($('status1'));
+
+  c2.iter = addSlider('c2', { label: 'Iterations per reconstruction', min: 10, max: 200, step: 10, value: 50 });
+  addButton('c2', 'Compare sampling', () => run_compare('sampling'));
+  addButton('c2', 'Compare lamda', () => run_compare('lamda'));
+  addButton('c2', 'Compare transforms', () => run_compare('transforms'));
+  addButton('c2', 'Stop', () => { compareId++; $('status2').textContent = 'Stopped'; });
+  $('c2').appendChild($('status2'));
+  clear_compare(0);
+
+  sample_and_plot();
+}
+
+start();
+</script>
+</body>
+</html>
