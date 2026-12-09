@@ -1,6 +1,9 @@
 # Intro-to-MRI
 This is Jupyter notebook/python code developed for a UW-Madison introductory MRI class. The notebooks were made to support Google colab markdown but they should also open up in a standard jupyter enviroment. Most notebooks have a link on top of the page to allow you to open it directly from github. 
 
+# Web Apps
+Browser versions of the notebooks that need no installation. **Run them online at https://kmjohnson3.github.io/Intro-to-MRI/Web_Apps/**, or open [Web_Apps/index.html](Web_Apps/index.html) from a local copy. See [Web_Apps/README.md](Web_Apps/README.md) for details, including how to create the two data files.
+
 # Notebooks
 1. [Intro to Bloch Solvers](NoteBooks/Intro_MRI_Bloch_Solvers.ipynb) : This notebooks introduces two ways to simulate the Bloch equations using either standard solvers or solvers assuming periods of free relaxation.
 2. [Spoiled Gradient Echo](NoteBooks/Spoiled_Gradient_Echo.ipynb) : This notebook simulates spoiled gradient echo as a means to create contrast in images.

@@ -1,0 +1,67 @@
+/* Shared look for all MRI web apps */
+body {
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  margin: 0;
+  background: #f4f5f7;
+  color: #222;
+  line-height: 1.5;
+}
+header {
+  background: #c5050c; /* UW red */
+  color: white;
+  padding: 0.8em 1.5em;
+}
+header a { color: white; text-decoration: none; opacity: 0.85; }
+header h1 { margin: 0.1em 0 0 0; font-size: 1.6em; }
+main { max-width: 1400px; margin: 0 auto; padding: 1em 1.5em 3em; }
+
+section.demo {
+  background: white;
+  border-radius: 10px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
+  padding: 1em 1.5em 1.5em;
+  margin: 1.2em 0;
+}
+section.demo h2 { margin-top: 0.2em; }
+
+.row { display: flex; gap: 1.5em; align-items: flex-start; flex-wrap: wrap; }
+.controls {
+  flex: 0 0 270px;
+  background: #f0f1f3;
+  border-radius: 8px;
+  padding: 0.8em 1em;
+}
+.plots { flex: 1 1 600px; min-width: 0; display: flex; flex-wrap: wrap; }
+.plot { width: 100%; height: 420px; }
+.plot.half { width: 50%; height: 360px; }
+.plot.third { width: 33.3%; height: 380px; }
+.plot.tall { height: 560px; }
+
+/* Controls created by ui.js */
+.ctrl { margin: 0.55em 0; }
+.ctrl label { display: flex; justify-content: space-between; font-size: 0.9em; }
+.ctrl .val { font-weight: 600; font-variant-numeric: tabular-nums; }
+.ctrl input[type=range] { width: 100%; }
+.ctrl select, .ctrl button { width: 100%; padding: 0.3em; font-size: 0.95em; }
+.ctrl.toggle label { justify-content: flex-start; gap: 0.5em; cursor: pointer; }
+
+.note { font-size: 0.9em; color: #555; }
+.info { font-family: ui-monospace, monospace; font-size: 0.9em; white-space: pre-wrap; }
+.warning { background: #fff3cd; border: 1px solid #e0c060; padding: 0.8em 1em; border-radius: 6px; }
+.eq { text-align: center; font-size: 1.1em; margin: 0.6em 0; }
+table.small { border-collapse: collapse; font-size: 0.85em; }
+table.small td, table.small th { border-bottom: 1px solid #ddd; padding: 2px 8px; text-align: right; }
+table.small td:first-child, table.small th:first-child { text-align: left; }
+
+/* Hub page cards */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 1em; }
+.card {
+  display: block; background: white; border-radius: 10px; padding: 1em 1.2em;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12); color: inherit; text-decoration: none;
+}
+.card:hover { box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2); }
+.card h3 { margin: 0.2em 0; color: #c5050c; }
+
+@media (max-width: 900px) {
+  .plot.half, .plot.third { width: 100%; }
+}

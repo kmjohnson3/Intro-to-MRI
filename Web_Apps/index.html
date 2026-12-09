@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Intro to MRI: Interactive Web Apps</title>
+  <link rel="stylesheet" href="common/style.css">
+</head>
+<body>
+<header>
+  <h1>Intro to MRI: Interactive Web Apps</h1>
+</header>
+<main>
+  <p>Interactive simulations for an introductory MRI class. Each page runs entirely in your web browser, with
+    nothing to install. Move the sliders and the plots update immediately. The code behind each page is short and
+    readable: use your browser's "View page source" to see it, and compare it with the matching Jupyter notebook
+    in the <code>NoteBooks</code> folder.</p>
+
+  <h2>Magnetization and contrast</h2>
+  <div class="cards">
+    <a class="card" href="bloch_solvers.html">
+      <h3>1. Bloch equation solvers</h3>
+      <p>Simulate RF excitation with a Runge-Kutta solver, and a 90&deg;&ndash;180&deg; experiment with an event based (nutation) solver.</p>
+    </a>
+    <a class="card" href="spoiled_gradient_echo.html">
+      <h3>2. Spoiled gradient echo</h3>
+      <p>Approach to steady state, signal vs. T1, and choosing the flip angle (Ernst angle).</p>
+    </a>
+    <a class="card" href="spin_echo.html">
+      <h3>3. Spin echo</h3>
+      <p>Refocusing with a 180&deg; pulse, for one frequency and for a spread of frequencies (T2 vs. T2*).</p>
+    </a>
+    <a class="card" href="weighted_images.html">
+      <h3>4. Basic contrast images</h3>
+      <p>T1, T2 and proton density weighted images of a digital brain phantom with gradient and spin echoes.*</p>
+    </a>
+  </div>
+
+  <h2>Spatial encoding and reconstruction</h2>
+  <div class="cards">
+    <a class="card" href="selective_rf.html">
+      <h3>5. Spatially selective RF</h3>
+      <p>Sinc pulses, time bandwidth product, slice select gradients and rephasing.</p>
+    </a>
+    <a class="card" href="cartesian_sampling.html">
+      <h3>6. Cartesian sampling</h3>
+      <p>Design readout and phase encode gradients, and see how bandwidth, k<sub>max</sub> and &Delta;k change the image.</p>
+    </a>
+    <a class="card" href="recon_real_data.html">
+      <h3>7. Reconstruction of real data</h3>
+      <p>Undersample and window raw k-space from five clinical brain scans. Can you tell which scan is which?*</p>
+    </a>
+  </div>
+
+  <h2>Hardware</h2>
+  <div class="cards">
+    <a class="card" href="field_generation.html">
+      <h3>8. Magnetic field generation</h3>
+      <p>Biot&ndash;Savart fields from loops of wire: B<sub>0</sub> and G<sub>z</sub> coils, and saddle coils for G<sub>x</sub>.</p>
+    </a>
+  </div>
+
+  <p class="note">The pages load the Plotly plotting library from the internet, so an internet connection is needed.
+    * These two pages use data files in <code>Web_Apps/data</code>. If the files are missing, create them once with
+    <code>python Web_Apps/tools/prepare_data.py</code> (see <code>Web_Apps/README.md</code>).</p>
+</main>
+</body>
+</html>

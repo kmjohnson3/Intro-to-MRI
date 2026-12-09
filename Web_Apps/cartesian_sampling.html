@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MRI Spatial Encoding</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>MRI Spatial Encoding (Cartesian Sampling)</h1>
+</header>
+<main>
+  <p>This page provides hands-on experience designing a 2D sampling experiment.</p>
+  <p><b>Objectives</b></p>
+  <ul>
+    <li>Understand the effect of changing readout parameters on images</li>
+    <li>Investigate the tradeoffs between choices of readout parameters</li>
+  </ul>
+
+  <section class="demo">
+    <h2>1. The phantom</h2>
+    <p>We make up k-space data using an analytical phantom whose Fourier transform is known exactly. The phantom
+      has an outer ring of <b>fat</b> with a chemical shift of 440&nbsp;Hz (as at 3T) and an inner <b>water</b>
+      compartment with some resolution squares. The Fourier transform of a square is a product of sinc functions, and
+      that of a circle is a Bessel function. Below is the ground truth: the k-space evaluated on a 512&times;512 grid
+      and its inverse Fourier transform.</p>
+    <div class="row">
+      <div class="plots">
+        <div class="plot half tall" id="p1a"></div>
+        <div class="plot half tall" id="p1b"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>2. Designing the gradients</h2>
+    <p>This sets up a sampling experiment very much like a scanner would. Two system limits are hard coded here:
+      G<sub>max</sub> = 50&nbsp;mT/m, the maximum gradient strength (typically 20&ndash;80&nbsp;mT/m), and a slew rate
+      of 100&nbsp;T/m/s, the maximum rate the gradient can change (typically 80&ndash;200&nbsp;T/m/s). The field of
+      view in x is fixed at 240&nbsp;mm. The k-space position is the integral of the gradient:
+      k(t) = &gamma;&#773; &int; G(t) dt.</p>
+    <ul>
+      <li><b>BW</b>: the readout bandwidth (&plusmn;BW/2 across the FOV), which sets the readout gradient strength</li>
+      <li><b>k<sub>max,x</sub>, k<sub>max,y</sub></b>: the extent of k-space, which sets the resolution (&Delta;x = 1/(2k<sub>max</sub>))</li>
+      <li><b>&Delta;k<sub>y</sub></b>: the spacing of the phase encodes, which sets the FOV in y (FOV = 1/&Delta;k<sub>y</sub>)</li>
+    </ul>
+    <div class="row">
+      <div class="controls" id="c2"></div>
+      <div class="plots">
+        <div class="plot half" id="p2a"></div>
+        <div class="plot half" id="p2b"></div>
+        <div class="plot half" id="p2c"></div>
+        <div class="plot half" id="p2d"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>3. Imaging experiment</h2>
+    <p>This simulates the data for the phantom with the parameters below and reconstructs the image with an
+      inverse FFT. Large matrices can take a second to update. Some experiments to try:</p>
+    <ol>
+      <li>Starting with the default parameters, make the BW higher and lower. What are the effects, and which bandwidth would you choose?</li>
+      <li>Make k<sub>max</sub> smaller in x and in y. What happens to the resolution and to the scan time?</li>
+      <li>Make &Delta;k<sub>y</sub> larger. What happens when the FOV becomes smaller than the object?</li>
+      <li>Add noise, then try averages. How does SNR change with BW, resolution, and averaging?</li>
+    </ol>
+    <div class="row">
+      <div class="controls" id="c3">
+        <div class="info" id="info3"></div>
+      </div>
+      <div class="plots"><div class="plot tall" id="p3"></div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------
+// The analytical phantom
+// ---------------------------------------------------------------
+// Fourier transform of a circle of radius w centered at the origin: a Bessel function
+function k_circle(kr, w) {
+  const x = w * kr;
+  return x < 1e-9 ? Math.PI * w * w : besselJ1(2 * Math.PI * x) / x * w * w;  // limit at k=0 is pi*w^2
+}
+
+// The resolution squares: 10 sizes from 1 to 20 mm, 5 of each size in a row
+const widths = [], ypos = [];
+{
+  for (let i = 0; i < 10; i++) widths.push(1e-3 * Math.pow(20, i / 9));  // np.geomspace(1e-3, 20e-3, 10)
+  const total = widths.reduce((a, b) => a + b, 0);
+  let cum = 0;
+  for (const w of widths) { cum += w; ypos.push(1.2 * (cum - 0.6 * total)); }
+}
+
+// k-space of the bullseye phantom on a Cartesian grid.
+//   kx -- kx of each readout sample [1/m] (the same for every line)
+//   ky -- ky of each phase encode line [1/m]
+//   kt -- time of each readout sample [s] (or null to ignore chemical shift)
+// Returns {re, im} as flat arrays with one row per phase encode.
+function bullseye_phantom(kx, ky, kt) {
+  const nx = kx.length, ny = ky.length;
+  const re = new Float64Array(nx * ny), im = new Float64Array(nx * ny);
+
+  // A square of width w at (x0, y0) has k-space  w^2 sinc(kx w) sinc(ky w) exp(i 2 pi (kx x0 + ky y0)).
+  // This separates into a kx part and a ky part, so we compute the kx part once for all lines.
+  const sq = [];
+  widths.forEach((w, s) => {
+    for (const p of [-2, -1, 0, 1, 2]) {
+      const x0 = 1.2 * w * p, y0 = ypos[s];
+      const fr = new Float64Array(nx), fi = new Float64Array(nx);
+      for (let i = 0; i < nx; i++) {
+        const a = w * w * sinc(kx[i] * w);
+        fr[i] = a * Math.cos(2 * Math.PI * kx[i] * x0);
+        fi[i] = a * Math.sin(2 * Math.PI * kx[i] * x0);
+      }
+      sq.push({ w, y0, fr, fi });
+    }
+  });
+
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const kr = Math.hypot(kx[i], ky[j]);
+
+      // Water: a 90 mm radius circle plus the squares
+      let wr = k_circle(kr, 90e-3), wi = 0;
+      // Fat: a ring between 90 and 110 mm (twice the signal of water)
+      let fat = 2 * (k_circle(kr, 110e-3) - k_circle(kr, 90e-3));
+      // Fat precesses 440 Hz faster, so it gains phase during the readout
+      const phi = kt ? 2 * Math.PI * 440 * kt[i] : 0;
+      let r = wr + fat * Math.cos(phi), m = wi + fat * Math.sin(phi);
+      re[j * nx + i] = r; im[j * nx + i] = m;
+    }
+    for (const s of sq) {
+      const b = sinc(ky[j] * s.w), c = b * Math.cos(2 * Math.PI * ky[j] * s.y0), d = b * Math.sin(2 * Math.PI * ky[j] * s.y0);
+      for (let i = 0; i < nx; i++) {
+        re[j * nx + i] += s.fr[i] * c - s.fi[i] * d;
+        im[j * nx + i] += s.fr[i] * d + s.fi[i] * c;
+      }
+    }
+  }
+  return { re, im };
+}
+
+// Value of the phantom k-space at k = 0 (the total signal), used to scale the noise
+const k0 = bullseye_phantom([0], [0], null).re[0];
+
+// ---------------------------------------------------------------
+// 1. Ground truth on a 512 x 512 grid
+// ---------------------------------------------------------------
+function show_truth() {
+  const FOV = 0.240, N = 512, dK = 1 / FOV, kmax = N / 2 * dK;
+  const k = linspace(-kmax, kmax, N);
+  const ks = bullseye_phantom(k, k, null);
+  const logk = ks.re.map((r, i) => Math.log(Math.hypot(r, ks.im[i]) + 1e-12));
+  const img = fft2c(ks.re, ks.im, N, N, true);
+  const mag = img.re.map((r, i) => Math.hypot(r, img.im[i]));
+  showImage('p1a', logk, N, N, { title: 'Log of k-space magnitude [truth]', zmin: Math.log(1e-8) });
+  showImage('p1b', mag, N, N, { title: 'Image [truth]' });
+}
+
+// ---------------------------------------------------------------
+// 2. Gradient design
+// ---------------------------------------------------------------
+
+// Gradient lobe with a given area [s*T/m] using the system limits.
+// It is a triangle when the area is small and a trapezoid otherwise.
+function build_prephaser(area, slew, gmax, dT) {
+  const t_rise = gmax / slew;
+  const area_min_trap = t_rise * gmax;
+  let pwa, pw;
+  if (Math.abs(area) < area_min_trap) {
+    pwa = Math.sqrt(Math.abs(area) / slew);   // triangle
+    pw = 0;
+  } else {
+    pwa = t_rise;                             // trapezoid
+    pw = (Math.abs(area) - area_min_trap) / gmax;
+  }
+  // Round to the system resolution and build attack, flat top, decay
+  const n_pw = Math.round(pw / dT), n_pwa = Math.round(pwa / dT);
+  const g = [...linspace(0, 1, n_pwa), ...new Array(n_pw).fill(1), ...linspace(1, 0, n_pwa)];
+  const sum = g.reduce((a, b) => a + b, 0);
+  return g.map(v => sum > 0 ? v * area / (dT * sum) : 0);
+}
+
+// Readout gradient: ramp up, flat top (sampled), ramp down.
+//   BW [Hz], FOV [m], kmax [1/m], slew [T/m/s], gmax [T/m], dT [s]
+// Returns the gradient, the prephaser area needed to start at -kmax, and which points are sampled.
+function build_readout(BW, FOV, kmax, slew, gmax, dT) {
+  const amp_freq = BW / (GAMMA_BAR * FOV);     // BW = gamma_bar * G * FOV
+  const area = 2 * kmax / GAMMA_BAR;           // area to cover -kmax..kmax
+  const Tread = area / amp_freq;
+  const n_pw = Math.round(Tread / dT);
+  const Tramp = amp_freq / slew;
+  const n_pwa = Math.round(Tramp / dT);
+
+  const g = [...linspace(0, 1, n_pwa), ...new Array(n_pw).fill(1), ...linspace(1, 0, n_pwa)].map(v => v * amp_freq);
+  const idx = [...new Array(n_pwa).fill(false), ...new Array(n_pw).fill(true), ...new Array(n_pwa).fill(false)];
+  const pre_phase_area = -0.5 * Tramp * amp_freq - 0.5 * Tread * amp_freq;
+  return { g, pre_phase_area, idx };
+}
+
+// Gradients and k-space trajectory for a readout with phase encoding (for the largest phase encode)
+function calc_2d_gradients(BW, kmax_x, kmax_y) {
+  // System parameters (fixed in this simulation)
+  const FOV = 0.24, gmax = 50e-3, slew = 100, dT = 4e-6;
+
+  const read = build_readout(BW, FOV, kmax_x, slew, gmax, dT);
+  let gx_pre = build_prephaser(read.pre_phase_area, slew, gmax, dT);
+  let gy_pre = build_prephaser(kmax_y / GAMMA_BAR, slew, gmax, dT);
+
+  // Pad the prephasers so they are the same length
+  if (gx_pre.length > gy_pre.length) gy_pre = gy_pre.concat(new Array(gx_pre.length - gy_pre.length).fill(0));
+  else gx_pre = new Array(gy_pre.length - gx_pre.length).fill(0).concat(gx_pre);
+
+  const gx = gx_pre.concat(read.g);
+  const gy = gy_pre.concat(new Array(read.g.length).fill(0));
+  const idx = new Array(gx_pre.length).fill(false).concat(read.idx);
+
+  // k-space is the integral of the gradient
+  const kx = [], ky = [], kt = [];
+  let sx = 0, sy = 0;
+  for (let i = 0; i < gx.length; i++) {
+    sx += gx[i]; sy += gy[i];
+    kx.push(GAMMA_BAR * sx * dT); ky.push(GAMMA_BAR * sy * dT); kt.push(dT * i);
+  }
+  return { gx, gy, kx, ky, kt, idx };
+}
+
+const c2 = {};
+c2.BW   = addSlider('c2', { label: 'BW [kHz]', min: 62.5, max: 250, step: 0.5, value: 125 }, plot_gradient);
+c2.resx = addSlider('c2', { label: 'Resolution x = 1/(2 k<sub>max,x</sub>) [mm]', min: 0.5, max: 10, step: 0.1, value: 1 }, plot_gradient);
+c2.resy = addSlider('c2', { label: 'Resolution y = 1/(2 k<sub>max,y</sub>) [mm]', min: 0.5, max: 10, step: 0.1, value: 1 }, plot_gradient);
+c2.fovy = addSlider('c2', { label: 'FOV y = 1/&Delta;k<sub>y</sub> [mm]', min: 10, max: 240, step: 1, value: 10 }, plot_gradient);
+
+function plot_gradient() {
+  const kmax_x = 1 / (2 * c2.resx.value * 1e-3), kmax_y = 1 / (2 * c2.resy.value * 1e-3), dk_y = 1 / (c2.fovy.value * 1e-3);
+  const g = calc_2d_gradients(c2.BW.value * 1e3, kmax_x, kmax_y);
+
+  // One line per phase encode, scaled from -1 to 1 (drawing at most ~21 of them keeps the plot fast)
+  const Npe = Math.floor(2 * kmax_y / dk_y + 1);
+  const ky_scale = linspace(-1, 1, Npe);
+  const every = Math.max(1, Math.ceil(Npe / 21));
+
+  const t = g.kt.map(v => v * 1e3);
+  const gyLines = [], kyLines = [];
+  for (let i = 0; i < Npe; i += every) {
+    const s = ky_scale[i], opts = { showlegend: false, line: { width: 1 } };
+    gyLines.push(line(t, g.gy.map(v => v * s * 1e3), '', opts));
+    kyLines.push(line(t, g.ky.map(v => v * s / 1e3), '', opts));
+  }
+  const tx = { title: 'Time [ms]' };
+  plot('p2a', [line(t, g.gx.map(v => v * 1e3), 'G<sub>x</sub>')], { xaxis: tx, yaxis: { title: 'G<sub>x</sub> [mT/m]', range: [-50, 50] } });
+  plot('p2b', [line(t, g.kx.map(v => v / 1e3), 'k<sub>x</sub>')], { xaxis: tx, yaxis: { title: 'k<sub>x</sub> [1/mm]' } });
+  plot('p2c', gyLines, { xaxis: tx, yaxis: { title: 'G<sub>y</sub> [mT/m]', range: [-50, 50] }, title: `${Npe} phase encodes` });
+  plot('p2d', kyLines, { xaxis: tx, yaxis: { title: 'k<sub>y</sub> [1/mm]' } });
+}
+
+// ---------------------------------------------------------------
+// 3. Imaging experiment
+// ---------------------------------------------------------------
+const c3 = {};
+const slow = { live: false };   // these update when the slider is released
+c3.BW    = addSlider('c3', { label: 'BW [kHz]', min: 62.5, max: 250, step: 0.5, value: 125, ...slow }, sim_and_plot);
+c3.resx  = addSlider('c3', { label: 'Resolution x [mm]', min: 0.5, max: 10, step: 0.1, value: 1, ...slow }, sim_and_plot);
+c3.resy  = addSlider('c3', { label: 'Resolution y [mm]', min: 0.5, max: 10, step: 0.1, value: 1, ...slow }, sim_and_plot);
+c3.fovy  = addSlider('c3', { label: 'FOV y = 1/&Delta;k<sub>y</sub> [mm]', min: 80, max: 480, step: 10, value: 480, ...slow }, sim_and_plot);
+c3.noise = addSlider('c3', { label: 'Noise level', min: 0, max: 0.02, step: 0.0002, value: 0, ...slow }, sim_and_plot);
+c3.avg   = addSlider('c3', { label: 'Averages', min: 1, max: 4, step: 1, value: 1, ...slow }, sim_and_plot);
+$('c3').appendChild($('info3'));   // keep the text below the sliders
+
+function sim_and_plot() {
+  const BW = c3.BW.value * 1e3, averages = +c3.avg.value, noise = +c3.noise.value;
+  const kmax_x = 1 / (2 * c3.resx.value * 1e-3), kmax_y = 1 / (2 * c3.resy.value * 1e-3), dk_y = 1 / (c3.fovy.value * 1e-3);
+
+  // k-space coordinates: the sampled part of the readout, repeated for each phase encode
+  const g = calc_2d_gradients(BW, kmax_x, kmax_y);
+  const kx = g.kx.filter((_, i) => g.idx[i]);
+  const kt = g.kt.filter((_, i) => g.idx[i]);
+  const ky_read = g.ky[g.idx.indexOf(true)];             // ky during the readout for the largest phase encode
+  const Npe = Math.floor(2 * kmax_y / dk_y + 1);
+  const ky = linspace(-1, 1, Npe).map(s => s * ky_read);
+  const nx = kx.length, ny = ky.length;
+
+  // Sample the phantom, add noise for each average
+  const k = bullseye_phantom(kx, ky, kt);
+  for (let i = 0; i < nx * ny; i++) {
+    k.re[i] *= averages; k.im[i] *= averages;
+    for (let a = 0; a < averages; a++) {
+      k.re[i] += k0 * noise * randn();
+      k.im[i] += k0 * noise * randn();
+    }
+  }
+
+  // Reconstruct with an inverse Fourier transform
+  const img = fft2c(k.re, k.im, nx, ny, true);
+
+  // Pixel positions. The readout is sampled every 4 us, so its FOV is larger than 240 mm: keep only the central 240 mm.
+  const fov_x = 1 / (kx[1] - kx[0]), fov_y = Npe > 1 ? 1 / (ky[1] - ky[0]) : 0.24;
+  const xs = [], cols = [];
+  for (let i = 0; i < img.nx; i++) {
+    const x = (i - img.nx / 2) * fov_x / img.nx;
+    if (Math.abs(x) < 0.12) { xs.push(x * 1e3); cols.push(i); }
+  }
+  const ys = [];
+  for (let j = 0; j < img.ny; j++) ys.push((j - img.ny / 2) * fov_y / img.ny * 1e3);
+  const mag = new Float64Array(cols.length * img.ny);
+  for (let j = 0; j < img.ny; j++) {
+    cols.forEach((i, c) => { mag[j * cols.length + c] = Math.hypot(img.re[j * img.nx + i], img.im[j * img.nx + i]); });
+  }
+
+  showImage('p3', mag, cols.length, img.ny, { x: xs, y: ys, title: `${nx} readout points (${cols.length} inside the FOV) x ${Npe} phase encodes` });
+  const scan_time = kt[kt.length - 1] * Npe * averages;
+  $('info3').textContent = `Minimum scan time = ${scan_time.toFixed(3)} s\nEcho time = ${(1e3 * meanOf(kt)).toFixed(2)} ms\nFOV y = ${(fov_y * 1e3).toFixed(0)} mm`;
+}
+
+show_truth();
+plot_gradient();
+sim_and_plot();
+</script>
+</body>
+</html>

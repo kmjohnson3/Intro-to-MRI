@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MRI Hardware: Magnetic Field Generation</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>MRI Hardware: Magnetic Field Generation</h1>
+</header>
+<main>
+  <p>This page shows magnetic fields produced by simple loops of wire, to help build intuition for MRI hardware.
+    The examples are highly simplified and don't represent actual MRI hardware designs.</p>
+  <p><b>Objectives</b></p>
+  <ul>
+    <li>Understand the basic principles of how B<sub>0</sub> and gradient fields are created with loops of wire</li>
+    <li>See how the coil geometry changes the uniformity of the field</li>
+  </ul>
+  <p><b>Biot&ndash;Savart.</b> Given a loop of wire carrying current I, the Biot&ndash;Savart law gives the
+    magnetic field it produces. The wire is broken into short straight pieces d<b>l</b>, and the field at
+    position <b>r</b> is the sum over pieces:</p>
+  <p class="eq"><b>B</b>(<b>r</b>) = &mu;<sub>0</sub>I/4&pi; &sum; d<b>l</b> &times; (<b>r</b> &minus; <b>r</b>') / |<b>r</b> &minus; <b>r</b>'|<sup>3</sup></p>
+  <p>Biot&ndash;Savart assumes static fields, which is a reasonable approximation for B<sub>0</sub> and gradients.
+    At high (RF) frequencies it breaks down and wave propagation has to be considered. The field is computed on the
+    y = 0 plane (the blue plane in the 3D view). The plots show the coils, B<sub>z</sub> with field lines,
+    and B<sub>z</sub> along the two center lines. Updates happen when you release a slider.</p>
+
+  <section class="demo">
+    <h2>1. Creating B<sub>0</sub> and G<sub>z</sub> with loops of wire</h2>
+    <p>To create B<sub>0</sub> and G<sub>z</sub> fields we use circular loops of wire along the bore (the leads
+      to the coils are ignored). The parameters are:</p>
+    <ul>
+      <li><b>Loops</b>: the number of loops along z</li>
+      <li><b>Bore radius</b>: the radius at which the wires sit</li>
+      <li><b>Coverage</b>: the length along z covered by the loops</li>
+      <li><b>Current</b> at the first and last loop: the current changes linearly in between</li>
+    </ul>
+    <p><b>Things to try:</b> How many loops and how much coverage make B<sub>0</sub> uniform over the center?
+      Set the first and last currents to opposite signs (e.g. &minus;100 and 100). What field do you get?</p>
+    <div class="row">
+      <div class="controls" id="c1"></div>
+      <div class="plots">
+        <div class="plot half" id="p1coil"></div>
+        <div class="plot half" id="p1map"></div>
+        <div class="plot half" id="p1z"></div>
+        <div class="plot half" id="p1x"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>2. Creating a G<sub>x</sub> gradient</h2>
+    <p>To create a G<sub>x</sub> gradient field we use a set of 4 <b>saddle coils</b>: loops of wire on the
+      surface of the cylinder, all driven together. The parameters are:</p>
+    <ul>
+      <li><b>Coverage</b>: the length of each coil in z</li>
+      <li><b>Gap</b>: the gap between coils in z</li>
+      <li><b>Bore radius</b>: the radius of the cylinder</li>
+      <li><b>Currents</b> in the 4 loops</li>
+    </ul>
+    <p><b>Things to try:</b> Change the gap. Can you make B<sub>z</sub> change more linearly with x? Flip the sign of
+      some of the currents. What kind of field do you create?</p>
+    <div class="row">
+      <div class="controls" id="c2"></div>
+      <div class="plots">
+        <div class="plot half" id="p2coil"></div>
+        <div class="plot half" id="p2map"></div>
+        <div class="plot half" id="p2z"></div>
+        <div class="plot half" id="p2x"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------
+// Biot-Savart: sum of straight wire elements
+// ---------------------------------------------------------------
+// A filament is {x: [...], y: [...], z: [...], I: current [A]}: a path of points along a wire.
+// Returns Bx, Bz [T] on the y = 0 plane at every (x, z) grid point (row = x index, column = z index).
+function get_B(filaments, xs, zs) {
+  const mu0 = 4 * Math.PI * 1e-7;
+  const nx = xs.length, nz = zs.length;
+  const Bx = new Float64Array(nx * nz), Bz = new Float64Array(nx * nz);
+
+  for (const f of filaments) {
+    const c = mu0 * f.I / (4 * Math.PI);
+    for (let i = 0; i < f.x.length - 1; i++) {
+      // the wire element dl from point i to point i+1
+      const dlx = f.x[i + 1] - f.x[i], dly = f.y[i + 1] - f.y[i], dlz = f.z[i + 1] - f.z[i];
+      for (let a = 0; a < nx; a++) {
+        const rx = xs[a] - f.x[i], ry = -f.y[i];   // field point is at y = 0
+        for (let b = 0; b < nz; b++) {
+          const rz = zs[b] - f.z[i];
+          const r2 = rx * rx + ry * ry + rz * rz;
+          const r3 = r2 * Math.sqrt(r2) + 1e-30;
+          // dl x r  (only the x and z components are needed)
+          Bx[a * nz + b] += c * (dly * rz - dlz * ry) / r3;
+          Bz[a * nz + b] += c * (dlx * ry - dly * rx) / r3;
+        }
+      }
+    }
+  }
+  return { Bx, Bz };
+}
+
+// ---------------------------------------------------------------
+// Field lines: follow the direction of (Bz, Bx) from seed points (a simple version of matplotlib's streamplot)
+// ---------------------------------------------------------------
+function streamlines(U, V, xs, ys) {
+  const nx = xs.length, ny = ys.length, dx = xs[1] - xs[0], dy = ys[1] - ys[0];
+  const G = 30;                                   // a coarse grid that limits how close lines get
+  const used = new Uint8Array(G * G);
+  const cell = (x, y) => Math.floor((x - xs[0]) / (xs[nx - 1] - xs[0]) * (G - 1e-9)) +
+                         G * Math.floor((y - ys[0]) / (ys[ny - 1] - ys[0]) * (G - 1e-9));
+  // bilinear interpolation of the unit direction at (x, y)
+  function dir(x, y) {
+    const fi = (x - xs[0]) / dx, fj = (y - ys[0]) / dy;
+    const i = Math.min(Math.floor(fi), nx - 2), j = Math.min(Math.floor(fj), ny - 2);
+    const s = fi - i, t = fj - j;
+    const at = (A) => (1 - s) * (1 - t) * A[j * nx + i] + s * (1 - t) * A[j * nx + i + 1] +
+                      (1 - s) * t * A[(j + 1) * nx + i] + s * t * A[(j + 1) * nx + i + 1];
+    const u = at(U), v = at(V), n = Math.hypot(u, v);
+    return n > 0 ? [u / n, v / n] : null;
+  }
+  const inside = (x, y) => x >= xs[0] && x <= xs[nx - 1] && y >= ys[0] && y <= ys[ny - 1];
+
+  const lx = [], ly = [], size = [];
+  const h = 0.4 * dx;                              // step length
+  for (let sj = 0; sj < 15; sj++) {
+    for (let si = 0; si < 15; si++) {
+      const x0 = xs[0] + (si + 0.5) / 15 * (xs[nx - 1] - xs[0]), y0 = ys[0] + (sj + 0.5) / 15 * (ys[ny - 1] - ys[0]);
+      if (used[cell(x0, y0)]) continue;
+      // trace backwards then forwards from the seed (midpoint / RK2 steps)
+      const pts = [];
+      for (const sign of [-1, 1]) {
+        let x = x0, y = y0, last = cell(x, y);
+        const half = [];
+        const mine = new Set([last]);
+        for (let k = 0; k < 2000; k++) {
+          const d1 = dir(x, y); if (!d1) break;
+          const xm = x + sign * 0.5 * h * d1[0], ym = y + sign * 0.5 * h * d1[1];
+          if (!inside(xm, ym)) break;
+          const d2 = dir(xm, ym); if (!d2) break;
+          x += sign * h * d2[0]; y += sign * h * d2[1];
+          if (!inside(x, y)) break;
+          const c = cell(x, y);
+          if (c !== last) { if (used[c] && !mine.has(c)) break; mine.add(c); last = c; }
+          half.push([x, y]);
+        }
+        if (sign < 0) pts.push(...half.reverse(), [x0, y0]); else pts.push(...half);
+        mine.forEach(c => { used[c] = 1; });
+      }
+      if (pts.length < 5) continue;
+      // Draw an arrow head in the middle of each line
+      pts.forEach(([x, y], k) => { lx.push(x); ly.push(y); size.push(k === Math.floor(pts.length / 2) ? 9 : 0); });
+      lx.push(null); ly.push(null); size.push(0);
+    }
+  }
+  return { type: 'scatter', mode: 'lines+markers', x: lx, y: ly, name: 'field lines', showlegend: false,
+           line: { color: 'white', width: 1 }, marker: { symbol: 'arrow', angleref: 'previous', size, color: 'white' },
+           hoverinfo: 'skip' };
+}
+
+// ---------------------------------------------------------------
+// Plot the coils and their field
+// ---------------------------------------------------------------
+const xs = linspace(-0.5, 0.5, 201), zs = linspace(-0.5, 0.5, 201);
+
+function show_field(prefix, filaments) {
+  // 3D view of the coils with the y = 0 plane
+  const cx = [], cy = [], cz = [];
+  for (const f of filaments) { cx.push(...f.x, null); cy.push(...f.y, null); cz.push(...f.z, null); }
+  const wires = { type: 'scatter3d', mode: 'lines', x: cx, y: cy, z: cz, line: { color: 'gray', width: 4 }, name: 'wires' };
+  const plane = { type: 'surface', x: [[-0.5, 0.5], [-0.5, 0.5]], y: [[0, 0], [0, 0]], z: [[-0.5, -0.5], [0.5, 0.5]],
+                  opacity: 0.15, showscale: false, colorscale: [[0, 'blue'], [1, 'blue']], hoverinfo: 'skip' };
+  const ax = (t) => ({ title: t, range: [-0.5, 0.5] });
+  plot(prefix + 'coil', [wires, plane], { title: 'Coils', margin: { l: 0, r: 0, t: 40, b: 0 }, showlegend: false,
+       scene: { xaxis: ax('X [m]'), yaxis: ax('Y [m]'), zaxis: ax('Z [m]'), aspectmode: 'cube' } });
+
+  // Field on the y = 0 plane. Shown with z horizontal and x vertical, as in the notebook.
+  const B = get_B(filaments, xs, zs);
+  const nz = zs.length, nx = xs.length;
+  const Bz_mT = B.Bz.map(v => v * 1e3);
+  // Color range: ignore the very large fields right next to the wires
+  const sorted = Array.from(Bz_mT, Math.abs).sort((a, b) => a - b);
+  const lim = sorted[Math.floor(0.98 * sorted.length)];
+  const allPositive = minOf(Bz_mT) >= 0;
+  plot(prefix + 'map', [
+    { type: 'heatmap', x: Array.from(zs), y: Array.from(xs), z: to2D(Bz_mT, nz, nx), colorscale: 'Viridis',
+      zmin: allPositive ? 0 : -lim, zmax: lim, colorbar: { title: 'B<sub>z</sub> [mT]' } },
+    streamlines(B.Bz, B.Bx, zs, xs),
+  ], { title: 'B<sub>z</sub> and field lines (y = 0)', xaxis: { title: 'Z [m]', range: [-0.5, 0.5] },
+       yaxis: { title: 'X [m]', range: [-0.5, 0.5], scaleanchor: 'x' } });
+
+  // Center line profiles with the maximum marked
+  const profile = (id, pos, vals, label) => {
+    let k = 0;
+    vals.forEach((v, i) => { if (v > vals[k]) k = i; });
+    plot(id, [line(pos, vals, 'B<sub>z</sub>')], {
+      title: `B<sub>z</sub> along ${label} (center line)`, showlegend: false,
+      xaxis: { title: label + ' [m]' },
+      yaxis: { title: 'B<sub>z</sub> [mT]', range: [Math.min(1.3 * minOf(vals), 0), Math.max(1.3 * maxOf(vals), 1e-9)] },
+      annotations: [{ x: pos[k], y: vals[k], text: (vals[k] / 1e3).toExponential(2) + ' T', showarrow: true, arrowhead: 2, ay: -30 }],
+    });
+  };
+  const ic = Math.floor(nx / 2), jc = Math.floor(nz / 2);
+  profile(prefix + 'z', zs, Array.from({ length: nz }, (_, j) => Bz_mT[ic * nz + j]), 'Z');
+  profile(prefix + 'x', xs, Array.from({ length: nx }, (_, i) => Bz_mT[i * nz + jc]), 'X');
+}
+
+// ---------------------------------------------------------------
+// 1. Circular loops (B0 and Gz)
+// ---------------------------------------------------------------
+const c1 = {};
+const slow = { live: false };
+c1.loops    = addSlider('c1', { label: 'Loops', min: 1, max: 40, step: 1, value: 20, ...slow }, loops_coil);
+c1.radius   = addSlider('c1', { label: 'Bore radius [m]', min: 0.05, max: 0.45, step: 0.01, value: 0.25, ...slow }, loops_coil);
+c1.coverage = addSlider('c1', { label: 'Coverage along z [m]', min: 0, max: 1, step: 0.01, value: 0.5, ...slow }, loops_coil);
+c1.Istart   = addSlider('c1', { label: 'Current at first loop [A]', min: -200, max: 200, step: 1, value: 100, ...slow }, loops_coil);
+c1.Iend     = addSlider('c1', { label: 'Current at last loop [A]', min: -200, max: 200, step: 1, value: 100, ...slow }, loops_coil);
+
+function loops_coil() {
+  const loops = +c1.loops.value, R = +c1.radius.value, cov = +c1.coverage.value;
+  const positions = loops === 1 ? [0] : linspace(-cov / 2, cov / 2, loops);
+  const currents = loops === 1 ? [+c1.Istart.value] : linspace(+c1.Istart.value, +c1.Iend.value, loops);
+
+  const filaments = [];
+  positions.forEach((z, n) => {
+    const theta = linspace(0, 2 * Math.PI, 100);   // 100 straight pieces per loop
+    filaments.push({ x: Array.from(theta, t => R * Math.cos(t)), y: Array.from(theta, t => R * Math.sin(t)),
+                     z: Array.from(theta, () => z), I: currents[n] });
+  });
+  show_field('p1', filaments);
+}
+
+// ---------------------------------------------------------------
+// 2. Saddle coils (Gx)
+// ---------------------------------------------------------------
+const c2 = {};
+c2.coverage = addSlider('c2', { label: 'Coil extent in z [m]', min: 0.02, max: 0.3, step: 0.01, value: 0.1, ...slow }, saddle_coil);
+c2.gap      = addSlider('c2', { label: 'Gap between coils [m]', min: 0, max: 0.5, step: 0.01, value: 0.15, ...slow }, saddle_coil);
+c2.radius   = addSlider('c2', { label: 'Bore radius [m]', min: 0.05, max: 0.45, step: 0.01, value: 0.25, ...slow }, saddle_coil);
+c2.I = [-100, 100, -100, 100].map((v, n) =>
+  addSlider('c2', { label: `Current loop ${n + 1} [A]`, min: -200, max: 200, step: 1, value: v, ...slow }, saddle_coil));
+
+function saddle_coil() {
+  const cov = +c2.coverage.value, gap = +c2.gap.value, R = +c2.radius.value;
+  const zc = [-cov - gap / 2, cov + gap / 2, -cov - gap / 2, cov + gap / 2];  // center of each loop in z
+  const side = [1, 1, -1, -1];                                                 // +x or -x side of the bore
+
+  const filaments = [];
+  for (let n = 0; n < 4; n++) {
+    // A rounded rectangle (superellipse, N = 4) wrapped onto the cylinder.
+    // The notebook uses 10000 points; 400 gives the same field on this grid and is much faster.
+    const theta = linspace(0, 2 * Math.PI, 400), N = 4;
+    const f = { x: [], y: [], z: [], I: +c2.I[n].value };
+    for (const t of theta) {
+      const z = cov * Math.pow(Math.abs(Math.cos(t)), 2 / N) * Math.sign(Math.cos(t)) + zc[n];
+      const y = 0.99 * R * Math.pow(Math.abs(Math.sin(t)), 2 / N) * Math.sign(Math.sin(t));
+      f.x.push(side[n] * Math.sqrt(R * R - y * y)); f.y.push(y); f.z.push(z);
+    }
+    filaments.push(f);
+  }
+  show_field('p2', filaments);
+}
+
+loops_coil();
+saddle_coil();
+</script>
+</body>
+</html>

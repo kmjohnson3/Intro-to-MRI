@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MRI Reconstruction Exercise</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>MRI Reconstruction Exercise (Real Data)</h1>
+</header>
+<main>
+  <p>This page provides hands-on experience with raw data from MRI scans: five 2D brain scans collected with
+    clinical sequence parameters. When you change a reconstruction parameter, first think about what you expect
+    the change to be.</p>
+  <p><b>Objectives</b></p>
+  <ul>
+    <li>Reconstruct images from an actual scan</li>
+    <li>Understand the core processing steps to reconstruct an image</li>
+    <li>Explore tradeoffs in reconstruction and sampling</li>
+  </ul>
+  <div id="loading" class="note">Loading the k-space data (about 10 MB)&hellip;</div>
+  <div id="nodata" class="warning" style="display:none">
+    The k-space data file <code>data/recon_kspace.js</code> was not found. Create it once by running
+    <code>python Web_Apps/tools/prepare_data.py</code> (needs numpy and h5py), then reload this page.
+  </div>
+
+  <section class="demo">
+    <h2>Subsampling and reconstruction</h2>
+    <p>The scanner samples the readout direction (k<sub>x</sub>, vertical here) at twice the rate needed for the
+      FOV, so the image is cropped to the middle half in that direction. Some data sets are padded at the edges of
+      k-space, and those edges hold small values left over from converting multi-coil data to a single coil.</p>
+    <p><b>Subsampling</b> options:</p>
+    <ul>
+      <li><b>Stride in y</b>: keep every Nth line, which increases &Delta;k<sub>y</sub></li>
+      <li><b>k<sub>max</sub> x, k<sub>max</sub> y</b>: keep only the center of k-space, which lowers k<sub>max</sub></li>
+      <li><b>Random sampling</b>: keep this fraction of the k<sub>y</sub> lines, chosen at random (1 = keep all)</li>
+    </ul>
+    <p><b>Reconstruction</b> is an inverse Fourier transform after multiplying k-space by a Gaussian window
+      exp(&minus;k<sub>r</sub><sup>2</sup>/2&sigma;<sup>2</sup>), where k<sub>r</sub> runs from 0 at the center to
+      1 at the edge. A smaller "window amount" &sigma; filters more strongly.</p>
+    <p><b>Suggested changes</b> (start with all other parameters at 1):</p>
+    <ul>
+      <li>Change the window from 1.0 to 0.3 (with k<sub>max</sub> x and y at 1). What is the effect?</li>
+      <li>Use a stride of 1, 2 and 3. Can you predict what the image will look like?</li>
+      <li>Set k<sub>max</sub> y to 1.0, 0.5 and 0.1. What happens to resolution and noise? Do any artifacts appear?</li>
+      <li>Set random sampling to 1.0 and then 0.8. Is the appearance less disruptive?</li>
+    </ul>
+    <p><b>Questions</b> about the magnitude and phase images:</p>
+    <ul>
+      <li>Is there any correspondence between magnitude and phase? Is the phase uniform across the image?</li>
+      <li>What features appear bright, and why?</li>
+      <li>Is there observable Gibbs ringing?</li>
+    </ul>
+    <div class="row">
+      <div class="controls" id="c1"></div>
+      <div class="plots">
+        <div class="plot third tall" id="pk"></div>
+        <div class="plot third tall" id="pmag"></div>
+        <div class="plot third tall" id="pphase"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>Which scan is which?</h2>
+    <p>Can you use the images to work out which scan is which? The five scans are:</p>
+    <ul>
+      <li>Spin echo with inversion prep: TR = 9000&nbsp;ms, TE = 81&nbsp;ms</li>
+      <li>Spin echo: TR = 6190&nbsp;ms, TE = 113&nbsp;ms</li>
+      <li>Spoiled gradient echo: TR = 250&nbsp;ms, TE = 3.4&nbsp;ms, flip angle = 70&deg;</li>
+      <li>Spoiled gradient echo after contrast: TR = 250&nbsp;ms, TE = 2.64&nbsp;ms, flip angle = 70&deg;</li>
+      <li>Spin echo: TR = 419&nbsp;ms, TE = 9.4&nbsp;ms</li>
+    </ul>
+    <p>It may be useful to know some of the relaxation values in the brain:</p>
+    <table class="small">
+      <tr><th>Tissue</th><th>T1 [ms]</th><th>T2 [ms]</th></tr>
+      <tr><td>White matter (the inner tissue of the brain)</td><td>1000</td><td>70</td></tr>
+      <tr><td>Gray matter (the thinner cortical tissue surrounding white matter)</td><td>1800</td><td>100</td></tr>
+      <tr><td>Cerebrospinal fluid (water-like fluid around the brain and in two large central cavities)</td><td>4000</td><td>800</td></tr>
+    </table>
+    <br>
+    <div class="controls" id="c2" style="max-width: 270px"></div>
+    <div class="info" id="answers"></div>
+  </section>
+</main>
+
+<!-- Loaded last so the page shows while this large file downloads -->
+<script src="data/recon_kspace.js"></script>
+<script>
+const D = window.RECON_DATA;
+const scans = [];     // {re, im, rows, cols} k-space of each scan
+const c1 = {};
+
+async function start() {
+  if (!D) { $('loading').style.display = 'none'; $('nodata').style.display = 'block'; return; }
+  const all = new Float32Array(await decodeGzipBase64(D.data));
+  $('loading').style.display = 'none';
+  for (const s of D.scans) {
+    const [rows, cols] = s.shape, n = rows * cols;
+    const re = new Float64Array(n), im = new Float64Array(n);
+    for (let i = 0; i < n; i++) { re[i] = all[s.offset + 2 * i]; im[i] = all[s.offset + 2 * i + 1]; }
+    scans.push({ re, im, rows, cols });
+  }
+
+  c1.scan   = addSelect('c1', { label: 'Scan', options: D.scans.map((s, i) => [i, `Scan ${i}`]), value: 0 }, sample_and_plot);
+  c1.accY   = addSlider('c1', { label: 'Stride in y', min: 1, max: 4, step: 1, value: 1 }, sample_and_plot);
+  c1.kmaxX  = addSlider('c1', { label: 'k<sub>max</sub> x (fraction)', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
+  c1.kmaxY  = addSlider('c1', { label: 'k<sub>max</sub> y (fraction)', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
+  c1.rand   = addSlider('c1', { label: 'Random sampling fraction', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
+  c1.window = addSlider('c1', { label: 'Window amount &sigma;', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
+
+  addButton('c2', 'Reveal the answers', () => {
+    $('answers').textContent = D.scans.map((s, i) =>
+      `Scan ${i}: ${s.Sequence}, TR = ${s.TR} ms, TE = ${s.TE} ms` + (s.Flip !== undefined ? `, flip = ${s.Flip} degrees` : '')).join('\n');
+  });
+  sample_and_plot();
+}
+
+// Coordinates from -1 to 1 along rows (kx) and columns (ky)
+function kcoord(i, n) { return n > 1 ? -1 + 2 * i / (n - 1) : 0; }
+
+function undersample_data(K, accY, kmaxX, kmaxY, random_fraction) {
+  const { rows, cols } = K;
+  const re = new Float64Array(rows * cols), im = new Float64Array(rows * cols);
+
+  // Random undersampling: the same random choice for every row, so whole ky lines are kept or removed
+  const keepLine = Array.from({ length: cols }, () => Math.random() < random_fraction);
+
+  for (let r = 0; r < rows; r++) {
+    const kx = kcoord(r, rows);
+    for (let c = 0; c < cols; c++) {
+      const ky = kcoord(c, cols);
+      const keep = c % accY === 0                                  // regular: change delta k
+                && Math.abs(kx / kmaxX) < 1 && Math.abs(ky / kmaxY) < 1  // sub-section: change kmax
+                && keepLine[c];                                    // random
+      if (keep) { re[r * cols + c] = K.re[r * cols + c]; im[r * cols + c] = K.im[r * cols + c]; }
+    }
+  }
+  return { re, im, rows, cols };
+}
+
+function inverse_fourier_transform(K, sigma) {
+  const { rows, cols } = K;
+  // Gaussian window function
+  const re = new Float64Array(rows * cols), im = new Float64Array(rows * cols);
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const kr2 = kcoord(r, rows) ** 2 + kcoord(c, cols) ** 2;
+      const w = Math.exp(-kr2 / (2 * sigma * sigma));
+      re[r * cols + c] = w * K.re[r * cols + c];
+      im[r * cols + c] = w * K.im[r * cols + c];
+    }
+  }
+  // Centered 2D FFT (the notebook uses a forward FFT; the image is the same apart from a flip)
+  return fft2c(re, im, cols, rows, false);
+}
+
+function sample_and_plot() {
+  const K = scans[c1.scan.value];
+  const Kus = undersample_data(K, +c1.accY.value, +c1.kmaxX.value, +c1.kmaxY.value, +c1.rand.value);
+  const img = inverse_fourier_transform(Kus, +c1.window.value);
+
+  // log |k| of the subsampled data
+  const logk = Kus.re.map((r, i) => Math.log(1e-7 + Math.hypot(r, Kus.im[i])));
+  showImage('pk', logk, Kus.cols, Kus.rows, { title: 'Subsampled k-space (log)', zmin: Math.log(1e-7) + 1 });
+
+  // Crop the middle half of the rows (the readout is 2x oversampled)
+  const { nx, ny } = img, r0 = Math.floor(ny / 4), nrow = ny - 2 * r0;
+  const mag = new Float64Array(nrow * nx), phase = new Float64Array(nrow * nx);
+  let mean = 0;
+  for (let i = 0; i < nx * ny; i++) mean += Math.hypot(img.re[i], img.im[i]) / (nx * ny);
+  for (let r = 0; r < nrow; r++) {
+    for (let c = 0; c < nx; c++) {
+      const i = (r + r0) * nx + c;
+      mag[r * nx + c] = Math.hypot(img.re[i], img.im[i]);
+      phase[r * nx + c] = Math.atan2(img.im[i], img.re[i]);
+    }
+  }
+  // Pixel positions in units of the original samples, so zero-padding does not stretch the image
+  const x = Array.from({ length: nx }, (_, c) => c * K.cols / nx);
+  const y = Array.from({ length: nrow }, (_, r) => r * K.rows / ny);
+  showImage('pmag', mag, nx, nrow, { title: `Image, scan ${c1.scan.value}`, zmin: 0, zmax: 8 * mean, x, y });
+  showImage('pphase', phase, nx, nrow, { title: 'Phase', zmin: -Math.PI, zmax: Math.PI, x, y });
+}
+
+start();
+</script>
+</body>
+</html>
