@@ -1,10 +1,11 @@
 # Intro to MRI: Web Apps
 
-Browser versions of the notebooks in [`NoteBooks/`](../NoteBooks). Use them online at
+Browser versions of the notebooks in [`NoteBooks/`](../NoteBooks) and
+[`AdvancedNoteBooks/`](../AdvancedNoteBooks). Use them online at
 https://kmjohnson3.github.io/Intro-to-MRI/Web_Apps/, or open [`index.html`](index.html) from a local copy
 (double-clicking it is fine). There is no server, no build step and no Python needed to use them. The only
 dependency is the [Plotly](https://plotly.com/javascript/) plotting library, which is loaded from a CDN, so an
-internet connection is required.
+internet connection is required. The variational network page also loads TensorFlow.js.
 
 | Page | Notebook |
 | --- | --- |
@@ -16,22 +17,27 @@ internet connection is required.
 | [cartesian_sampling.html](cartesian_sampling.html) | [Simulated_Sampling.ipynb](../NoteBooks/Simulated_Sampling.ipynb) |
 | [recon_real_data.html](recon_real_data.html) * | [Recon_Example.ipynb](../NoteBooks/Recon_Example.ipynb) |
 | [field_generation.html](field_generation.html) | [Field_Generation.ipynb](../NoteBooks/Field_Generation.ipynb) |
+| [constrained_recon.html](constrained_recon.html) * | [Constrained_Reconstruction_Demo.ipynb](../AdvancedNoteBooks/Constrained_Reconstruction_Demo.ipynb) |
+| [varnet.html](varnet.html) † | [VarNetToyExample.ipynb](../AdvancedNoteBooks/VarNetToyExample.ipynb) |
 
-\* needs a data file (see below).
+\* needs a data file (see below). † also loads [TensorFlow.js](https://www.tensorflow.org/js) from a CDN to train the network.
 
 ## Data files
 
-Two pages use data that is too large to generate in the browser: the BrainWeb digital phantom and raw k-space from
-real scans. Create the files once with the same packages the notebooks use (numpy and h5py):
+Three pages use data that is too large to generate in the browser: the BrainWeb digital phantom, raw k-space from
+real scans, and 8 channel k-space with coil sensitivity maps. Create the files once with the same packages the
+notebooks use (numpy and h5py):
 
 ```bash
 python Web_Apps/tools/prepare_data.py
 ```
 
-This downloads the data from the links in the notebooks and writes `data/brain_phantom.js` and
-`data/recon_kspace.js`. Options:
+This downloads the data from the links in the notebooks and writes `data/brain_phantom.js`,
+`data/recon_kspace.js` and `data/cs_multicoil.js`. Options:
 
-- `--src FOLDER` uses `brain_sim.tar` / `ReconExercise.tar` (or their extracted files) that are already downloaded
+- `--only brain|recon|cs` prepares just one data set
+- `--src FOLDER` uses `brain_sim.tar`, `ReconExercise.tar` (or their extracted files) and `multicoil8n.h5` that are
+  already downloaded
 - `--slice-step N` keeps every Nth brain slice (default 6). Smaller values give more slices and a bigger file.
 - `--downsample 2` halves the brain image size
 
@@ -71,3 +77,12 @@ Plain JavaScript (no frameworks, no modules) keeps every page working from `file
 - **Field generation:** the field is computed only on the y = 0 plane, with fewer points per wire loop, which keeps
   it interactive.
 - Only a few of the many phase encode lines are drawn in the gradient plots.
+- **Constrained reconstruction:** the random sampling pattern is the same for every coil (the notebook draws a
+  separate one per coil). Wavelets are Daubechies-4 with periodic boundaries, and the edge transform is a one-level
+  undecimated Haar transform, both written out in the page instead of using PyWavelets. The default λ is 10⁻⁶
+  (with the notebook's 10⁻³, L1 thresholds the whole image to zero). The comparisons use 10 λ values instead of 20,
+  and their iteration count can be lowered to make them faster.
+- **Variational network:** the data consistency step uses M(Ex − d). The notebook used Ex − Md, which also pushes
+  unsampled k-space toward zero. The network is smaller to fit in browser memory (batch 4, 5 unrolled iterations by
+  default, 12 radial basis functions instead of 24), and training is a few hundred steps instead of 2500. The
+  Fourier transform is a DFT matrix product so that TensorFlow.js can differentiate it.
