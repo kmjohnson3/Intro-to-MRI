@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MRI Signal </title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/normalize/8.0.1/normalize.min.css">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+            background-color: #e1dede;
+            margin: 0;
+        }
+        h1 {
+            color: #333;
+        }
+
+        .dropdown {
+            width: 250px;
+            height: 40px;
+            margin: 10px 0;
+        }
+        .slider-container {
+            margin: 10px 0;
+        }
+        .slider-label {
+            width: 250px;
+            margin-right: 10px;
+            height: 40px;
+        }
+        .slider {
+            width: 250px;
+            height: 30px;
+        }
+        .container {
+            display: flex;
+            border-radius: 10px;
+            width: 1000px;
+            background-color: #ffffff;
+        }
+        .sliders-pane {
+            flex: 1;
+            padding: 20px;
+            border-radius: 10px;
+            background-color: #f0f0f0;
+        }
+        .plot-pane {
+            flex: 1;
+            padding: 10px;
+            border-radius: 10px;
+            background-color: #ffffff;
+        }
+        img {
+            border: 2px solid #ccc;
+            border-radius: 10px;
+            margin-top: 10px;
+        }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.0.1/socket.io.min.js"></script>
+</head>
+
+<body>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/normalize/8.0.1/normalize.min.css">
+    <h1>MRI Signal Plotter</h1>
+    <div class="container">
+        <div class="sliders-pane">
+            <h2>Setup</h2>
+
+            <select name="sequence_mode" id="sequence_mode" class="dropdown">
+            <option value="seq_gre">Gradient Echo</option>
+            <option value="seq_fid">Free Induction Decay</option>
+            <option value="mercedes">Spin Echo</option>
+            </select>
+
+            <label id="frequency_label" for="frequency">Frequency: </label>
+            <input type="range" id="frequency" name="frequency" min="-400" max="400" step="any" value="0" class="slider">
+            <br>
+
+            <label id="t2star_label" for="t2star"> T2 Star: </label>
+            <input type="range" id="t2star" name="t2star" min="0.0" max="0.1" step="0.001" value="0.1" class="slider">   
+            <br>
+            
+            <label id="t2_label" for="t2"> T2: </label>
+            <input type="range" id="t2" name="t2" min="0.0" max="0.1" step="0.001" value="0.1" class="slider">    
+            <br>
+            
+            <label id="t1_label" for="t1"> T1: </label>
+            <input type="range" id="t1" name="t1" min="0.0" max="5" step="0.001" value="0.1" class="slider">    
+            <br>
+            
+            <label id="flip_label" for="flip"> Flip: </label>
+            <input type="range" id="flip" name="flip" min="0" max="90" step="1" value="0" class="slider"> 
+            <br>
+            
+        </div>
+
+        <div class="plot-pane">
+            <img id="plot" src="{{ url_for('plot_png', frequency=0, t2star=0.1, flip=90, t1=1.0) }}" alt="Sine Wave">
+        </div>
+    </div>
+
+    <script>
+        var socket = io();
+        
+        var slider_freq = document.getElementById('frequency');
+        var slider_t2star = document.getElementById('t2star');
+        var slider_flip = document.getElementById('flip');
+        var slider_t1 = document.getElementById('t1');
+        var slider_t2 = document.getElementById('t2');
+
+        var plot = document.getElementById('plot');
+
+        function updatePlot(){
+            socket.emit('update_frequency', { 
+                frequency: slider_freq.value,
+                t2star: slider_t2star.value,
+                flip: slider_flip.value,
+                t1: slider_t1.value,
+                t2: slider_t2.value 
+            });
+        }
+
+        slider_freq.oninput = updatePlot;
+        slider_t2star.oninput = updatePlot;
+        slider_flip.oninput = updatePlot;
+        slider_t1.oninput = updatePlot;
+        slider_t2.oninput = updatePlot;
+        
+
+        socket.on('plot_url', function(data) {
+            plot.src = data.url;
+                 
+        });
+
+        socket.on('set_names', function(data) {
+            document.getElementById('t2star_label').innerText=data.t2star_name;
+            document.getElementById('frequency_label').innerText=data.frequency_name;
+            document.getElementById('flip_label').innerText=data.flip_name;
+            document.getElementById('t1_label').innerText=data.t1_name;
+            document.getElementById('t2_label').innerText=data.t2_name;            
+        });
+
+    </script>
+</body>
+</html>

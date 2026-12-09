@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Basic MRI Contrast Images</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Basic MRI Contrast Images</h1>
+</header>
+<main>
+  <p>This page simulates gradient echo and spin echo images of a digital brain phantom
+    (<a href="http://www.bic.mni.mcgill.ca/brainweb/">BrainWeb</a>: C.A. Cocosco, V. Kollokian, R.K.-S. Kwan,
+    A.C. Evans, "BrainWeb: Online Interface to a 3D MRI Simulated Brain Database", NeuroImage 5(4), S425, 1997).
+    Each voxel holds the fraction of each tissue it contains. Each tissue has its own T1, T2, T2*, proton density
+    and frequency (fat is shifted by 440&nbsp;Hz). The signal from each tissue uses fast analytical solutions:</p>
+  <ul>
+    <li><b>Spoiled gradient echo</b>: the steady state M<sub>z</sub> from the
+      <a href="spoiled_gradient_echo.html">SPGR page</a>, tipped by &alpha; and decayed by T2*:
+      M<sub>xy</sub> = M<sub>z</sub> sin&alpha; e<sup>&minus;TE/T2*</sup>. An extra decay that depends on the local
+      field gradient (from a simulated susceptibility field map) adds signal loss near air&ndash;tissue boundaries, and
+      fat gains a phase of 2&pi;&middot;440&nbsp;Hz&middot;TE relative to water.</li>
+    <li><b>Spin echo</b>: a 90&deg;&ndash;180&deg; pair every TR, with T2 decay to the echo at TE.</li>
+  </ul>
+
+  <section class="demo">
+    <h2>Simulated images</h2>
+    <p><b>Things to try:</b></p>
+    <ol>
+      <li>Set the flip angle to 90 and TE to 1. Sweep TR. Does the contrast behave as expected? What type of weighting might this be?</li>
+      <li>Set the flip angle to 90 and TR to 5000. Sweep TE. Does the contrast behave as expected? What type of weighting might this be?</li>
+      <li>Repeat 2, switching between spin echo and gradient echo images. Look at several slices to see where the images differ.</li>
+      <li>With a gradient echo, set TE to 1.1, 2.3 and 3.4&nbsp;ms. What happens at the edges between fat and water?</li>
+      <li>Use a short TR and sweep the flip angle. Which flip angle gives the most T1 contrast?</li>
+    </ol>
+    <div id="loading" class="note">Loading the brain phantom (about 20 MB)&hellip;</div>
+    <div id="nodata" class="warning" style="display:none">
+      The brain phantom data file <code>data/brain_phantom.js</code> was not found. Create it once by running
+      <code>python Web_Apps/tools/prepare_data.py</code> (needs numpy and h5py), then reload this page.
+    </div>
+    <div class="row">
+      <div class="controls" id="c1"></div>
+      <div class="plots"><div class="plot" id="p1" style="height: 640px"></div></div>
+    </div>
+    <h3>Tissue parameters</h3>
+    <table class="small" id="tissues"></table>
+  </section>
+</main>
+
+<!-- Loaded last so the page shows while this large file downloads -->
+<script src="data/brain_phantom.js"></script>
+<script>
+// Signal from one tissue with proton density 1 (TE, TR, T1, T2, T2star in ms, alpha in degrees, freq in Hz).
+// Returns [real, imaginary]. The gradient-dependent T2* loss is applied per pixel later.
+function calc_signal(TE, TR, alpha, T1, T2, T2star, freq, spin_echo) {
+  if (spin_echo) {
+    // Mz is inverted by the 180 at TE/2 and then recovers until the next excitation
+    const Mz180 = -(1 - Math.exp(-0.5 * TE / T1));
+    const Mz = 1 + (Mz180 - 1) * Math.exp(-(TR - 0.5 * TE) / T1);
+    return [Mz * Math.exp(-TE / T2), 0];
+  }
+  // Spoiled gradient echo steady state
+  const a = alpha * Math.PI / 180;
+  const Mz = (1 - Math.exp(-TR / T1)) / (1 - Math.cos(a) * Math.exp(-TR / T1));
+  const Mxy = Mz * Math.sin(a) * Math.exp(-TE / T2star);
+  const phase = -2 * Math.PI * freq * TE / 1000;   // chemical shift (fat)
+  return [Mxy * Math.cos(phase), Mxy * Math.sin(phase)];
+}
+
+const P = window.BRAIN_PHANTOM;
+let fractions = null;      // tissue fractions (0-255) [slice][tissue][ny][nx], see tools/prepare_data.py
+let gradients = null;      // field gradient (0-65535) [slice][ny][nx]
+const c1 = {};
+
+async function start() {
+  if (!P) { $('loading').style.display = 'none'; $('nodata').style.display = 'block'; return; }
+  const buffer = await decodeGzipBase64(P.data);
+  $('loading').style.display = 'none';
+  fractions = new Uint8Array(buffer, 0, P.grad_offset);
+  gradients = new Uint16Array(buffer, P.grad_offset, P.slices.length * P.nx * P.ny);
+
+  c1.TR    = addSlider('c1', { label: 'TR [ms]', min: 2, max: 5000, step: 1, value: 50 }, update);
+  c1.TE    = addSlider('c1', { label: 'TE [ms]', min: 1, max: 49, step: 0.1, value: 3 }, update);
+  c1.flip  = addSlider('c1', { label: 'Flip [deg]', min: 1, max: 90, step: 1, value: 10 }, update);
+  c1.slice = addSlider('c1', { label: 'Slice (index)', min: 0, max: P.slices.length - 1, step: 1,
+                               value: Math.floor(P.slices.length / 2) }, update);
+  c1.se    = addToggle('c1', { label: 'Spin echo', value: false }, update);
+  c1.noise = addSlider('c1', { label: 'Noise level', min: 0, max: 0.1, step: 0.001, value: 0.01 }, update);
+
+  // Tissue table
+  $('tissues').innerHTML = '<tr><th>Tissue</th><th>T1 [ms]</th><th>T2 [ms]</th><th>T2* [ms]</th><th>Density</th><th>Freq [Hz]</th></tr>' +
+    P.tissues.map(t => `<tr><td>${t.name}</td><td>${t.T1}</td><td>${t.T2}</td><td>${t.T2star}</td><td>${t.density}</td><td>${t.freq}</td></tr>`).join('');
+  update();
+}
+
+function update() {
+  const TR = +c1.TR.value, spin_echo = c1.se.checked;
+
+  // TE must be shorter than TR; spin echo always uses a 90 degree excitation
+  c1.TE.max = Math.min(TR - 1, 100);
+  c1.TE.showValue();
+  c1.flip.disabled = spin_echo;
+  if (spin_echo) { c1.flip.value = 90; c1.flip.showValue(); }
+  const TE = +c1.TE.value, flip = +c1.flip.value;
+
+  // Signal per tissue (the same for every voxel of that tissue)
+  const S = P.tissues.map(t => {
+    const [re, im] = calc_signal(TE, TR, flip, t.T1, t.T2, t.T2star, t.freq, spin_echo);
+    return [re * t.density / 255, im * t.density / 255];
+  });
+
+  // Sum over tissues in each voxel:  signal = sum( fraction * density * tissue signal )
+  const nT = P.tissues.length, npix = P.nx * P.ny;
+  const base = c1.slice.value * nT * npix;                  // start of this slice in the data
+  const grad = gradients.subarray(c1.slice.value * npix, (+c1.slice.value + 1) * npix);
+  const img = new Float64Array(npix);
+  const noise = +c1.noise.value;
+  for (let i = 0; i < npix; i++) {
+    let re = 0, im = 0;
+    for (let t = 0; t < nT; t++) {
+      const f = fractions[base + t * npix + i];
+      if (f) { re += f * S[t][0]; im += f * S[t][1]; }
+    }
+    if (!spin_echo) {
+      // Extra dephasing from the local field gradient (signal loss near air-tissue boundaries)
+      const loss = Math.exp(-20 * (grad[i] / 65535) * TE);
+      re *= loss; im *= loss;
+    }
+    // Add complex Gaussian noise, then take the magnitude.
+    // Flip the image in both directions (as in the notebook) so the head is upright.
+    img[npix - 1 - i] = Math.hypot(re + noise * randn(), im + noise * randn());
+  }
+
+  const name = spin_echo ? 'Spin echo' : 'Gradient echo';
+  showImage('p1', img, P.nx, P.ny, { zmin: 0, colorbar: 'Signal',
+    title: `${name}: flip=${flip}, TR=${TR} ms, TE=${TE} ms, slice ${P.slices[c1.slice.value]}` });
+}
+
+start();
+</script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+# OS and editor files
+.DS_Store
+*.orig
+
+# Local certificates
+*.pem

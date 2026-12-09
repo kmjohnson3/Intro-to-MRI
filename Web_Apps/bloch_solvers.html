@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bloch Equation Solvers</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Bloch Equation Solvers</h1>
+</header>
+<main>
+  <p>This page explores two ways to solve the Bloch equations</p>
+  <p class="eq">dM/dt = &gamma; M &times; B</p>
+  <p>where &gamma; is the gyromagnetic ratio, M is the magnetization and B is the magnetic field.
+    Everything is solved in the <b>rotating frame</b>, where the coordinate system rotates at the Larmor
+    frequency. Only the RF field (B<sub>1</sub>) and any difference from the Larmor frequency remain.</p>
+
+  <section class="demo">
+    <h2>1. Standard (Runge-Kutta) solver: an excitation experiment</h2>
+    <p>With relaxation the Bloch equations in matrix form are</p>
+<pre class="eq">
+d  [Mx]   [ -1/T2    &gamma;Bz   -&gamma;By ] [Mx]   [  0   ]
+-- [My] = [ -&gamma;Bz    -1/T2    &gamma;Bx ] [My] + [  0   ]
+dt [Mz]   [  &gamma;By    -&gamma;Bx   -1/T1 ] [Mz]   [ 1/T1 ]
+</pre>
+    <p>These are integrated with a 4th order Runge-Kutta method (<code>blochRK4</code> in
+      <code>common/mri.js</code>). A single RF pulse rotates the magnetization by the flip angle
+      &alpha; = &int; &gamma;B<sub>1</sub>(t) dt, then the magnetization relaxes.</p>
+    <p><b>Things to try:</b></p>
+    <ul>
+      <li>Change T2 (typical range 1&nbsp;ms to 1&nbsp;s). Does the behavior match what you expect?</li>
+      <li>Change the frequency offset. Why might the Larmor frequency and the RF frequency be slightly different?</li>
+      <li>Change T1 (typical range 100&nbsp;ms to 5&nbsp;s). Over 30&nbsp;ms, how much does M<sub>z</sub> recover?</li>
+      <li>Make the pulse short and use a large frequency offset. Is the flip angle still correct?</li>
+    </ul>
+    <div class="row">
+      <div class="controls" id="c1"></div>
+      <div class="plots">
+        <div class="plot half" id="p1a"></div>
+        <div class="plot half" id="p1b"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>2. Nutation solver: 90&deg; &ndash; delay &ndash; 180&deg;</h2>
+    <p>Nutation solvers break the experiment into <b>events</b>: instant RF rotations followed by periods
+      of free relaxation that have exact analytical solutions. This is much faster than integrating the
+      differential equations. Each event is an RF rotation about an axis at angle "phase" from x
+      (M &rarr; R<sub>z</sub><sup>-1</sup> R<sub>x</sub> R<sub>z</sub> M), followed by</p>
+    <p class="eq">M<sub>xy</sub>(t) = M<sub>xy</sub>(0) e<sup>i2&pi;&Delta;f t</sup> e<sup>-t/T2</sup>,
+      &nbsp;&nbsp; M<sub>z</sub>(t) = 1 + (M<sub>z</sub>(0) - 1) e<sup>-t/T1</sup></p>
+    <p><b>Things to try:</b> change the flip angles, the delays, and T1 and T2. What happens to M<sub>z</sub>
+      just after the second pulse?</p>
+    <div class="row">
+      <div class="controls" id="c2"></div>
+      <div class="plots"><div class="plot" id="p2"></div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------
+// 1. Excitation simulated with the Runge-Kutta solver
+// ---------------------------------------------------------------
+const c1 = {};
+c1.flip  = addSlider('c1', { label: 'Flip angle [deg]', min: 0, max: 360, step: 1, value: 90 }, excitation);
+c1.Trf   = addSlider('c1', { label: 'RF duration [ms]', min: 0.2, max: 5, step: 0.1, value: 2 }, excitation);
+c1.phase = addSlider('c1', { label: 'Excite phase [deg]', min: 0, max: 360, step: 1, value: 0 }, excitation);
+c1.shape = addSelect('c1', { label: 'Pulse shape', options: [['gauss', 'Gaussian'], ['rect', 'Rectangle']], value: 'gauss' }, excitation);
+c1.freq  = addSlider('c1', { label: 'Frequency offset [Hz]', min: -1000, max: 1000, step: 10, value: 100 }, excitation);
+c1.T1    = addSlider('c1', { label: 'T1 [s]', min: 0.1, max: 5, step: 0.1, value: 2 }, excitation);
+c1.T2    = addSlider('c1', { label: 'T2 [ms]', min: 1, max: 1000, step: 1, value: 20 }, excitation);
+
+function excitation() {
+  // Simulation settings
+  const dt = 2e-6;                 // systems run at around 2 us resolution
+  const Tmax = 30e-3;              // total time to simulate
+  const Trf = c1.Trf.value * 1e-3; // duration of the pulse
+  const flip = +c1.flip.value, freq = +c1.freq.value;
+  const excite_phase = c1.phase.value * Math.PI / 180;
+
+  // Time from -1 ms to Tmax
+  const N = Math.round((Tmax + 1e-3) / dt);
+  const time = new Float64Array(N);
+  const RF = new Float64Array(N);    // RF pulse shape (real envelope)
+  let area = 0;
+  for (let i = 0; i < N; i++) {
+    time[i] = -1e-3 + i * dt;
+    if (time[i] >= 0 && time[i] < Trf) {
+      RF[i] = c1.shape.value === 'rect' ? 1 : Math.exp(-16 * (time[i] - Trf / 2) ** 2 / Trf ** 2);
+      area += RF[i] * dt;
+    }
+  }
+
+  // Scale the RF amplitude to give the right rotation for on-resonance spins:  flip/360 = gamma_bar * sum(B1) dt
+  const scale = (flip / 360) / (GAMMA_BAR * area);
+
+  // Complex RF  B1 = |B1| exp(i phase)  ->  Bx = real part, By = imaginary part
+  const Bx = RF.map(v => v * scale * Math.cos(excite_phase));
+  const By = RF.map(v => v * scale * Math.sin(excite_phase));
+
+  // Rotation rates (gamma * B) used by the solver; the frequency offset adds to Bz
+  const wx = Bx.map(v => GAMMA * v), wy = By.map(v => GAMMA * v);
+  const wz = new Float64Array(N).fill(2 * Math.PI * freq);
+  const M = blochRK4(wx, wy, wz, dt, +c1.T1.value, c1.T2.value * 1e-3);
+
+  // Plot every 5th point (plenty for the screen)
+  const t = [], bx = [], by = [], mx = [], my = [], mxy = [], mz = [];
+  for (let i = 0; i < N; i += 5) {
+    t.push(time[i] * 1e3);
+    bx.push(Bx[i] * 1e6); by.push(By[i] * 1e6);
+    mx.push(M.Mx[i]); my.push(M.My[i]); mz.push(M.Mz[i]);
+    mxy.push(Math.hypot(M.Mx[i], M.My[i]));
+  }
+  plot('p1a', [line(t, bx, 'B<sub>x</sub>'), line(t, by, 'B<sub>y</sub>')],
+       { title: 'Applied RF field', xaxis: { title: 'Time [ms]' }, yaxis: { title: 'B<sub>1</sub> [&mu;T]' } });
+  plot('p1b', [line(t, mx, 'M<sub>x</sub>'), line(t, my, 'M<sub>y</sub>'),
+               line(t, mxy, '|M<sub>xy</sub>|', { line: { dash: 'dash' } }), line(t, mz, 'M<sub>z</sub>')],
+       { title: 'Magnetization', xaxis: { title: 'Time [ms]' }, yaxis: { title: 'M [a.u.]', range: [-1.05, 1.05] } });
+}
+
+// ---------------------------------------------------------------
+// 2. Nutation solver: 90 - delay - 180 - free recovery
+// ---------------------------------------------------------------
+const c2 = {};
+c2.flip1  = addSlider('c2', { label: 'First flip [deg]', min: 0, max: 180, step: 1, value: 90 }, nutation);
+c2.flip2  = addSlider('c2', { label: 'Second flip [deg]', min: 0, max: 180, step: 1, value: 180 }, nutation);
+c2.phase2 = addSlider('c2', { label: 'Second pulse phase [deg]', min: 0, max: 360, step: 1, value: 90 }, nutation);
+c2.delay  = addSlider('c2', { label: 'Delay between pulses [ms]', min: 1, max: 1000, step: 1, value: 100 }, nutation);
+c2.after  = addSlider('c2', { label: 'Recovery after 2nd pulse [ms]', min: 1, max: 3000, step: 1, value: 500 }, nutation);
+c2.T1     = addSlider('c2', { label: 'T1 [s]', min: 0.1, max: 5, step: 0.1, value: 1 }, nutation);
+c2.T2     = addSlider('c2', { label: 'T2 [s]', min: 0.01, max: 2, step: 0.01, value: 1 }, nutation);
+c2.freq   = addSlider('c2', { label: 'Frequency offset [Hz]', min: -20, max: 20, step: 0.1, value: 3 }, nutation);
+
+function nutation() {
+  const event_list = [];
+
+  // Excite (phase 0 = rotation about x)
+  event_list.push({ flip: +c2.flip1.value, phase: 0 });
+
+  // Recover in 1 ms steps (could be one event, but small steps let us plot the evolution)
+  for (let i = 0; i < +c2.delay.value; i++) event_list.push({ time: 1e-3 });
+
+  // Second pulse
+  event_list.push({ flip: +c2.flip2.value, phase: +c2.phase2.value });
+
+  // Free recovery
+  for (let i = 0; i < +c2.after.value; i++) event_list.push({ time: 1e-3 });
+
+  const M = blochNutation(event_list, [0, 0, 1], +c2.T1.value, +c2.T2.value, +c2.freq.value);
+  const mxy = M.Mx.map((x, i) => Math.hypot(x, M.My[i]));
+  plot('p2', [line(M.t, M.Mx, 'M<sub>x</sub>'), line(M.t, M.My, 'M<sub>y</sub>'),
+              line(M.t, mxy, '|M<sub>xy</sub>|', { line: { dash: 'dash' } }), line(M.t, M.Mz, 'M<sub>z</sub>')],
+       { xaxis: { title: 'Time [s]' }, yaxis: { title: 'M [a.u.]', range: [-1.05, 1.05] } });
+}
+
+excitation();
+nutation();
+</script>
+</body>
+</html>

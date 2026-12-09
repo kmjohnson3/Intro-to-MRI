@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spatially Selective Excitation</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Spatially Selective Excitation</h1>
+</header>
+<main>
+  <p>This page explores slice selection, in which we aim to excite a slice (2D imaging) or a slab (3D imaging).
+    The simulations use the Runge-Kutta Bloch solver from the <a href="bloch_solvers.html">Bloch solvers</a> page.</p>
+
+  <section class="demo">
+    <h2>1. Sinc pulses</h2>
+    <p>Not all pulses in MRI are sinc pulses, but the ones here are. A pulse has several parameters:</p>
+    <ul>
+      <li><b>TBW</b> [unitless]: the time bandwidth product, which is effectively how many sinc lobes we include.
+        More lobes give a sharper slice profile.</li>
+      <li><b>T</b> [s]: the duration of the RF pulse. It sets the bandwidth <b>BW</b> = TBW / T [Hz].</li>
+      <li><b>Window</b>: a Hamming window that tapers the truncated sinc to reduce ripples in the profile.</li>
+      <li><b>Flip</b>: the flip angle for on-resonance spins.</li>
+    </ul>
+    <p>Here there is no gradient. The amplitude is scaled to keep the flip angle constant for on-resonance spins.
+      Try these changes, and first think about what each does to the peak B<sub>1</sub>, which systems often limit:</p>
+    <ul>
+      <li>Change the flip angle</li>
+      <li>Change the TBW and T</li>
+      <li>Sweep the frequency. Does the flip angle change? Where does it drop off?</li>
+    </ul>
+    <div class="row">
+      <div class="controls" id="c1"></div>
+      <div class="plots">
+        <div class="plot half" id="p1a"></div>
+        <div class="plot half" id="p1b"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>2. Adding a slice select gradient</h2>
+    <p>Now we add a slice select gradient G<sub>sel</sub>, so spins at position z have a frequency offset
+      &gamma;&#773; G<sub>sel</sub> z. Here the pulse duration scales with TBW as T = TBW &times; 0.25&nbsp;ms, so the
+      bandwidth of the pulse is fixed at</p>
+    <p class="eq">BW = TBW / T = 4000 Hz,&nbsp;&nbsp;&nbsp; slice thickness &asymp; BW / (&gamma;&#773; G<sub>sel</sub>)</p>
+    <p>This makes many of the effects easier to see. The plots show the gradient, the RF, and the magnetization at
+      the end of the pulse as a function of position (501 positions are simulated).</p>
+    <p><b>Things to try:</b></p>
+    <ul>
+      <li>Turn off the rephaser. What happens to M<sub>x</sub> and M<sub>y</sub> across the slice? What happens to their sum?</li>
+      <li>Change G<sub>sel</sub>. How does the slice thickness change? Check it against the equation above.</li>
+      <li>Change the RF frequency. Where does the slice move?</li>
+      <li>Increase the flip angle to 90&deg;. Is the slice profile still the Fourier transform of the pulse?</li>
+      <li>Change the TBW and turn the window on and off. Look at the edges of the slice.</li>
+    </ul>
+    <div class="row">
+      <div class="controls" id="c2"></div>
+      <div class="plots">
+        <div class="plot half" id="p2a"></div>
+        <div class="plot half" id="p2b"></div>
+        <div class="plot half" id="p2c"></div>
+        <div class="plot half" id="p2d"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// Make a sinc RF pulse. Returns time [s] and the complex B1 [T] as separate real (Bx) and imaginary (By) parts.
+//   T    -- duration [s]
+//   TBW  -- time bandwidth product
+//   flip -- flip angle [deg],  freq -- RF frequency offset [Hz],  window -- apply a Hamming window
+function generate_sinc(T, TBW, flip, freq, window, dt = 4e-6) {
+  const Nt = Math.floor(T / dt);                 // number of points in the waveform
+  // Time normalized so the pulse spans TBW zero crossings, which gives BW = TBW / T.
+  // (The notebook used -TBW..TBW, which doubles the bandwidth to 2*TBW/T.)
+  const tn = linspace(-TBW / 2, TBW / 2, Nt);
+  const w = hamming(Nt);
+  const B1 = tn.map((t, i) => sinc(t) * (window ? w[i] : 1));
+
+  // Normalize to the flip angle:  flip/360 = gamma_bar * sum(B1) * dt
+  let area = 0;
+  for (const b of B1) area += b * dt;
+  const scale = (flip / 360) / (GAMMA_BAR * area);
+
+  // Multiply by exp(i 2 pi freq t) to shift the frequency of the pulse
+  const time = new Float64Array(Nt), Bx = new Float64Array(Nt), By = new Float64Array(Nt);
+  for (let i = 0; i < Nt; i++) {
+    time[i] = i * dt;
+    Bx[i] = scale * B1[i] * Math.cos(2 * Math.PI * freq * time[i]);
+    By[i] = scale * B1[i] * Math.sin(2 * Math.PI * freq * time[i]);
+  }
+  return { time, Bx, By, dt };
+}
+
+// Simulate a pulse: RF (Bx, By) plus a gradient field Bz (all in T). T1 and T2 are long (essentially ignored).
+function simulate_rf(rf, Bz) {
+  const wx = rf.Bx.map(b => GAMMA * b), wy = rf.By.map(b => GAMMA * b);
+  const wz = Bz.map(b => GAMMA * b);
+  return blochRK4(wx, wy, wz, rf.dt, 1000, 1000);
+}
+
+// ---------------------------------------------------------------
+// 1. Sinc pulse without gradients
+// ---------------------------------------------------------------
+const c1 = {};
+c1.TBW    = addSlider('c1', { label: 'TBW', min: 1, max: 12, step: 1, value: 2 }, plot_rf);
+c1.T      = addSlider('c1', { label: 'T [ms]', min: 0.5, max: 10, step: 0.5, value: 2 }, plot_rf);
+c1.flip   = addSlider('c1', { label: 'Flip [deg]', min: 1, max: 90, step: 1, value: 20 }, plot_rf);
+c1.freq   = addSlider('c1', { label: 'RF freq [Hz]', min: -2000, max: 2000, step: 100, value: 0 }, plot_rf);
+c1.window = addToggle('c1', { label: 'Hamming window', value: true }, plot_rf);
+
+function plot_rf() {
+  const rf = generate_sinc(c1.T.value / 1e3, +c1.TBW.value, +c1.flip.value, +c1.freq.value, c1.window.checked);
+  const M = simulate_rf(rf, new Float64Array(rf.time.length));
+  const t = rf.time.map(v => v * 1e3);
+  plot('p1a', [line(t, rf.Bx.map(v => v * 1e6), 'B<sub>x</sub>'), line(t, rf.By.map(v => v * 1e6), 'B<sub>y</sub>')],
+       { title: 'RF pulse', xaxis: { title: 'Time [ms]' }, yaxis: { title: 'B<sub>1</sub> [&mu;T]' } });
+  plot('p1b', [line(t, M.Mz, 'M<sub>z</sub>'), line(t, M.Mx, 'M<sub>x</sub>'), line(t, M.My, 'M<sub>y</sub>')],
+       { title: 'Magnetization', xaxis: { title: 'Time [ms]' }, yaxis: { title: 'Magnetization [a.u.]', range: [-1.05, 1.05] } });
+}
+
+// ---------------------------------------------------------------
+// 2. Sinc pulse with a slice select gradient
+// ---------------------------------------------------------------
+const c2 = {};
+c2.TBW     = addSlider('c2', { label: 'TBW', min: 1, max: 12, step: 1, value: 6 }, plot_rf_g);
+c2.flip    = addSlider('c2', { label: 'Flip [deg]', min: 1, max: 90, step: 1, value: 10 }, plot_rf_g);
+c2.freq    = addSlider('c2', { label: 'RF freq [Hz]', min: -5000, max: 5000, step: 100, value: 0 }, plot_rf_g);
+c2.Gsel    = addSlider('c2', { label: 'G<sub>sel</sub> [mT/m]', min: 3, max: 20, step: 1, value: 10 }, plot_rf_g);
+c2.window  = addToggle('c2', { label: 'Hamming window', value: true }, plot_rf_g);
+c2.rephase = addToggle('c2', { label: 'Rephasing gradient', value: true }, plot_rf_g);
+
+// RF pulse plus slice select gradient G [T/m] (and optional rephasing lobe), padded with zeros at both ends
+function generate_sinc_and_grad(Gsel, TBW, flip, freq, window, rephase) {
+  const T = 0.25e-3 * TBW;
+  const rf = generate_sinc(T, TBW, flip, freq, window);
+  const Nrf = rf.time.length;
+
+  // Rephaser: a negative lobe with half the area of the slice select gradient
+  let Nrephase = 0;
+  if (rephase) {
+    const Grephase = 20e-3;                          // amplitude of the rephaser [T/m]
+    const T_rephase = (Gsel * T * 0.5) / Grephase;   // duration = area / amplitude
+    Nrephase = Math.ceil(T_rephase / rf.dt);
+  }
+  const pad = 20, N = pad + Nrf + Nrephase + pad;
+  const G = new Float64Array(N), Bx = new Float64Array(N), By = new Float64Array(N);
+  for (let i = 0; i < Nrf; i++) {
+    G[pad + i] = Gsel;
+    Bx[pad + i] = rf.Bx[i];
+    By[pad + i] = rf.By[i];
+  }
+  for (let i = 0; i < Nrephase; i++) G[pad + Nrf + i] = -0.5 * Gsel * Nrf / Nrephase;  // exactly half the area
+
+  const time = new Float64Array(N).map((_, i) => i * rf.dt);
+  return { time, Bx, By, G, dt: rf.dt };
+}
+
+function plot_rf_g() {
+  const Gsel = c2.Gsel.value / 1e3;   // mT/m -> T/m
+  const p = generate_sinc_and_grad(Gsel, +c2.TBW.value, +c2.flip.value, +c2.freq.value, c2.window.checked, c2.rephase.checked);
+
+  // Simulate each position z. The gradient adds a field Bz = G(t) * z.
+  const zsim = linspace(-0.05, 0.05, 501);
+  const Mx = [], My = [], Mz = [];
+  for (const z of zsim) {
+    const M = simulate_rf(p, p.G.map(g => g * z));
+    const last = p.time.length - 1;   // magnetization at the end of the pulse
+    Mx.push(M.Mx[last]); My.push(M.My[last]); Mz.push(M.Mz[last]);
+  }
+
+  const t = p.time.map(v => v * 1e3), zmm = zsim.map(z => z * 1e3);
+  const b1max = 1.2 * Math.max(maxOf(p.Bx.map(Math.abs)), maxOf(p.By.map(Math.abs))) * 1e6;
+  plot('p2a', [line(t, p.G.map(g => g * 1e3), 'G<sub>z</sub>')],
+       { title: 'Gradient', xaxis: { title: 'Time [ms]' }, yaxis: { title: 'G [mT/m]', range: [-25, 25] } });
+  plot('p2b', [line(zmm, Mz, 'M<sub>z</sub>')],
+       { title: 'Longitudinal magnetization', xaxis: { title: 'Position [mm]' }, yaxis: { title: 'M [a.u.]' } });
+  plot('p2c', [line(t, p.Bx.map(v => v * 1e6), 'B<sub>x</sub>'), line(t, p.By.map(v => v * 1e6), 'B<sub>y</sub>')],
+       { title: 'RF', xaxis: { title: 'Time [ms]' }, yaxis: { title: 'B<sub>1</sub> [&mu;T]', range: [-b1max, b1max] } });
+  plot('p2d', [line(zmm, My, 'M<sub>y</sub>'), line(zmm, Mx, 'M<sub>x</sub>')],
+       { title: 'Transverse magnetization', xaxis: { title: 'Position [mm]' }, yaxis: { title: 'M [a.u.]' } });
+}
+
+plot_rf();
+plot_rf_g();
+</script>
+</body>
+</html>

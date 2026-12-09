@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spin Echo</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Spin Echo</h1>
+</header>
+<main>
+  <p>This page explores the Bloch equation solutions for a spin echo sequence: a 90&deg;<sub>x</sub> excitation,
+    a 180&deg;<sub>y</sub> refocusing pulse at TE/2, and a spin echo at TE. This is repeated every TR.
+    The simulation uses the nutation (event based) solver.</p>
+  <ul>
+    <li><b>TR</b> sets the time between excitations, typically 0.5 to 10&nbsp;s</li>
+    <li><b>TE</b> is the time from the excitation to the spin echo and determines how much T2 weighting is
+      in the image, typically 20 to 200&nbsp;ms</li>
+  </ul>
+
+  <section class="demo">
+    <h2>1. Signal evolution for a single frequency</h2>
+    <p>Below is the signal evolution for a single frequency over two 90&ndash;180 pulse pairs. Change the
+      parameters and check that the signal changes as you expect. Pay attention to the magnetization at the end of
+      the chain. Do you get a spin echo in this case?</p>
+    <div class="row">
+      <div class="controls" id="c1"></div>
+      <div class="plots"><div class="plot tall" id="p1"></div></div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>2. Signal evolution for multiple frequencies</h2>
+    <p>Here 101 spins (isochromats) with a spread of frequencies are simulated, which mimics the R2' effect of
+      field inhomogeneity. The faint lines are M<sub>x</sub> (blue) and M<sub>y</sub> (pink) for a few of the
+      frequencies, and the black line is the magnitude of their sum, which is the signal we measure. The plot shows
+      the last TR. Do you get a spin echo now? When does it occur?</p>
+    <div class="row">
+      <div class="controls" id="c2"></div>
+      <div class="plots"><div class="plot tall" id="p2"></div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// Build the list of events for a spin echo experiment (two repetitions)
+function make_spin_echo(TR, TE) {
+  const event_list = [];
+  for (let n = 0; n < 2; n++) {
+    // 90x - excite
+    event_list.push({ flip: 90, phase: 0 });
+
+    // Gap to the refocusing pulse (split into steps just to show the evolution)
+    for (let i = 0; i < 100; i++) event_list.push({ time: (TE / 2) / 100 });
+
+    // 180y - refocusing pulse
+    event_list.push({ flip: 180, phase: 90 });
+
+    // Time to the end of the TR
+    for (let i = 0; i < 500; i++) event_list.push({ time: (TR - TE / 2) / 500 });
+  }
+  return event_list;
+}
+
+// ---------------------------------------------------------------
+// 1. Single frequency
+// ---------------------------------------------------------------
+const c1 = {};
+c1.T1   = addSlider('c1', { label: 'T1 [s]', min: 0.3, max: 5, step: 0.1, value: 1 }, spin_echo_sim);
+c1.T2   = addSlider('c1', { label: 'T2 [s]', min: 0.1, max: 0.5, step: 0.01, value: 0.4 }, spin_echo_sim);
+c1.TE   = addSlider('c1', { label: 'TE [s]', min: 0.01, max: 0.3, step: 0.001, value: 0.3 }, spin_echo_sim);
+c1.TR   = addSlider('c1', { label: 'TR [s]', min: 0.5, max: 5, step: 0.1, value: 2 }, spin_echo_sim);
+c1.freq = addSlider('c1', { label: 'Freq. offset [Hz]', min: -20, max: 20, step: 0.1, value: 2 }, spin_echo_sim);
+
+function spin_echo_sim() {
+  const event_list = make_spin_echo(+c1.TR.value, +c1.TE.value);
+  const M = blochNutation(event_list, [0, 0, 1], +c1.T1.value, +c1.T2.value, +c1.freq.value);
+  const mxy = M.Mx.map((x, i) => Math.hypot(x, M.My[i]));
+  plot('p1', [line(M.t, M.Mx, 'M<sub>x</sub>'), line(M.t, M.My, 'M<sub>y</sub>'),
+              line(M.t, mxy, '|M<sub>xy</sub>|', { line: { dash: 'dash' } }), line(M.t, M.Mz, 'M<sub>z</sub>')],
+       { xaxis: { title: 'Time [s]' }, yaxis: { title: 'Magnetization [a.u.]', range: [-1.05, 1.05] } });
+}
+
+// ---------------------------------------------------------------
+// 2. Many frequencies (R2' effect)
+// ---------------------------------------------------------------
+const c2 = {};
+c2.T1      = addSlider('c2', { label: 'T1 [s]', min: 0.3, max: 5, step: 0.1, value: 1 }, spin_echo_sim_mf);
+c2.T2      = addSlider('c2', { label: 'T2 [s]', min: 0.1, max: 0.5, step: 0.01, value: 0.4 }, spin_echo_sim_mf);
+c2.TE      = addSlider('c2', { label: 'TE [s]', min: 0.01, max: 0.3, step: 0.001, value: 0.3 }, spin_echo_sim_mf);
+c2.TR      = addSlider('c2', { label: 'TR [s]', min: 0.5, max: 2, step: 0.1, value: 2 }, spin_echo_sim_mf);
+c2.deltaB0 = addSlider('c2', { label: 'B0 range [Hz]', min: 0, max: 20, step: 1, value: 5 }, spin_echo_sim_mf);
+
+function spin_echo_sim_mf() {
+  const TR = +c2.TR.value, deltaB0 = +c2.deltaB0.value;
+  const Nsim = 101;
+  // Same frequency range as the notebook: from -deltaB0/2 to +deltaB0
+  const freqs = linspace(-deltaB0 / 2, deltaB0, Nsim);
+  const event_list = make_spin_echo(TR, +c2.TE.value);
+
+  const traces = [];
+  let sumX = null, sumY = null, t = null;
+  freqs.forEach((f, count) => {
+    const M = blochNutation(event_list, [0, 0, 1], +c2.T1.value, +c2.T2.value, f);
+    if (!sumX) { sumX = new Float64Array(M.t.length); sumY = new Float64Array(M.t.length); t = M.t; }
+    for (let i = 0; i < t.length; i++) { sumX[i] += M.Mx[i] / Nsim; sumY[i] += M.My[i] / Nsim; }
+
+    // Show a few of the individual spins
+    if (count % 30 === 0) {
+      const first = count === 0;
+      traces.push(line(t, M.Mx, 'M<sub>x</sub>', { line: { color: 'lightsteelblue' }, showlegend: first, legendgroup: 'x' }));
+      traces.push(line(t, M.My, 'M<sub>y</sub>', { line: { color: 'lightpink' }, showlegend: first, legendgroup: 'y' }));
+    }
+  });
+  const mxy = sumX.map((x, i) => Math.hypot(x, sumY[i]));
+  traces.push(line(t, mxy, '|M<sub>xy</sub>| (sum of all spins)', { line: { color: 'black' } }));
+
+  const tmax = t[t.length - 1];
+  plot('p2', traces, { xaxis: { title: 'Time [s]', range: [tmax - TR, tmax] },
+                       yaxis: { title: 'Magnetization [a.u.]', range: [-1.05, 1.05] } });
+}
+
+spin_echo_sim();
+spin_echo_sim_mf();
+</script>
+</body>
+</html>

@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spoiled Gradient Echo</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Spoiled Gradient Echo</h1>
+</header>
+<main>
+  <p>This page explores the Bloch equation solutions for a spoiled gradient echo (SPGR) sequence: a train of
+    RF pulses with flip angle &alpha; repeated every TR. After each TR any transverse magnetization left over is
+    destroyed ("spoiled"), so only M<sub>z</sub> carries over to the next excitation. The nutation solver has a
+    special <code>spoil</code> flag that sets M<sub>xy</sub> to zero. We could simulate the dephasing process
+    explicitly, but that adds a lot of complexity.</p>
+  <p>The key parameters are:</p>
+  <ul>
+    <li><b>TR</b> sets the time between pulses, typically 1 to 1000&nbsp;ms</li>
+    <li><b>&alpha;</b> sets the flip angle, typically 0&deg; to 90&deg;</li>
+    <li><b>TE</b> is the time after the excitation and determines how much T2* weighting is in the image</li>
+  </ul>
+
+  <section class="demo">
+    <h2>1. Signal evolution over a train of excitations</h2>
+    <p>Change the parameters and check that the signal changes as you expect. Pay attention to the magnetization
+      at the end of the chain: does it reach a steady state? How many TRs does that take?</p>
+    <div class="row">
+      <div class="controls" id="c1"></div>
+      <div class="plots"><div class="plot tall" id="p1"></div></div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>2. Steady state signal vs. T1</h2>
+    <p>In the steady state the magnetization is the same from one excitation to the next. Just before each
+      excitation the longitudinal magnetization approaches</p>
+    <p class="eq">M<sub>z</sub><sup>&minus;</sup> = M<sub>0</sub> (1 &minus; e<sup>&minus;TR/T1</sup>) / (1 &minus; cos&alpha; e<sup>&minus;TR/T1</sup>)</p>
+    <p>and is tipped into the transverse plane by the flip angle:</p>
+    <p class="eq">M<sub>xy</sub> = M<sub>z</sub><sup>&minus;</sup> sin&alpha;</p>
+    <div class="row">
+      <div class="controls" id="c2"></div>
+      <div class="plots"><div class="plot" id="p2"></div></div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>3. Signal vs. flip angle</h2>
+    <ul>
+      <li>Can you maximize the difference between two tissues with different T1 values?</li>
+      <li>How might you choose the TR?</li>
+      <li>How might you choose the flip angle? The dotted lines mark the <b>Ernst angle</b>
+        &alpha;<sub>E</sub> = arccos(e<sup>&minus;TR/T1</sup>), which gives each tissue its maximum signal.</li>
+    </ul>
+    <div class="row">
+      <div class="controls" id="c3"></div>
+      <div class="plots"><div class="plot" id="p3"></div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------
+// 1. Train of excitations simulated with the nutation solver
+// ---------------------------------------------------------------
+const c1 = {};
+c1.T1    = addSlider('c1', { label: 'T1 [s]', min: 0.1, max: 5, step: 0.01, value: 1 }, spgr_sim);
+c1.T2    = addSlider('c1', { label: 'T2* [s]', min: 0.01, max: 0.5, step: 0.01, value: 0.05 }, spgr_sim);
+c1.TR    = addSlider('c1', { label: 'TR [s]', min: 0.01, max: 5, step: 0.01, value: 0.2 }, spgr_sim);
+c1.freq  = addSlider('c1', { label: 'Off resonance [Hz]', min: -100, max: 100, step: 1, value: 0 }, spgr_sim);
+c1.alpha = addSlider('c1', { label: 'Flip [deg]', min: 0, max: 90, step: 1, value: 30 }, spgr_sim);
+c1.simT  = addSlider('c1', { label: 'Simulation time [s]', min: 1, max: 20, step: 0.5, value: 5 }, spgr_sim);
+
+function make_excite_chain(TR, alpha, nexcite, steps_per_TR) {
+  const event_list = [];
+  for (let n = 0; n < nexcite; n++) {
+    // Excite
+    event_list.push({ flip: alpha, phase: 0 });
+
+    // Gap (split into multiple gaps just to show recovery)
+    for (let i = 0; i < steps_per_TR; i++) event_list.push({ time: TR / steps_per_TR });
+
+    // Spoil
+    event_list.push({ spoil: true });
+  }
+  return event_list;
+}
+
+function spgr_sim() {
+  const TR = +c1.TR.value, sim_time = +c1.simT.value;
+  const nexcite = Math.ceil(sim_time / TR);
+
+  // The notebook uses 100 steps per TR. For very short TRs we use fewer so the plot stays fast.
+  const steps_per_TR = Math.max(2, Math.min(100, Math.round(20000 / nexcite)));
+
+  const event_list = make_excite_chain(TR, +c1.alpha.value, nexcite, steps_per_TR);
+  const M = blochNutation(event_list, [0, 0, 1], +c1.T1.value, +c1.T2.value, +c1.freq.value);
+  const mxy = M.Mx.map((x, i) => Math.hypot(x, M.My[i]));
+
+  plot('p1', [line(M.t, M.Mx, 'M<sub>x</sub>'), line(M.t, M.My, 'M<sub>y</sub>'),
+              line(M.t, mxy, '|M<sub>xy</sub>|', { line: { dash: 'dash' } }), line(M.t, M.Mz, 'M<sub>z</sub>')],
+       { xaxis: { title: 'Time [s]', range: [0, sim_time] }, yaxis: { title: 'Magnetization [a.u.]', range: [-1.05, 1.05] } });
+}
+
+// ---------------------------------------------------------------
+// 2. Steady state vs T1
+// ---------------------------------------------------------------
+const c2 = {};
+c2.TR    = addSlider('c2', { label: 'TR [s]', min: 0.01, max: 2, step: 0.01, value: 0.1 }, steady_state_vs_T1);
+c2.alpha = addSlider('c2', { label: 'Flip [deg]', min: 0, max: 90, step: 1, value: 30 }, steady_state_vs_T1);
+
+function steady_state_vs_T1() {
+  const TR = +c2.TR.value, alpha = c2.alpha.value * Math.PI / 180;
+  const T1 = linspace(0.01, 5, 1000);
+  const Mz = T1.map(t1 => (1 - Math.exp(-TR / t1)) / (1 - Math.cos(alpha) * Math.exp(-TR / t1)));
+  const Mxy = Mz.map(mz => mz * Math.sin(alpha));
+  plot('p2', [line(T1, Mxy, 'M<sub>xy</sub>'), line(T1, Mz, 'M<sub>z</sub><sup>&minus;</sup>')],
+       { title: `TR = ${(1e3 * TR).toFixed(0)} ms, flip angle = ${c2.alpha.value} degrees`,
+         xaxis: { title: 'T1 [s]' }, yaxis: { title: 'Magnetization [a.u.]', range: [0, 1.1] } });
+}
+
+// ---------------------------------------------------------------
+// 3. Steady state vs flip angle for two tissues
+// ---------------------------------------------------------------
+const c3 = {};
+c3.TR  = addSlider('c3', { label: 'TR [s]', min: 0.01, max: 2, step: 0.01, value: 0.1 }, steady_state_vs_flip);
+c3.T1a = addSlider('c3', { label: 'T1 tissue 1 [s]', min: 0.1, max: 5, step: 0.05, value: 1 }, steady_state_vs_flip);
+c3.T1b = addSlider('c3', { label: 'T1 tissue 2 [s]', min: 0.1, max: 5, step: 0.05, value: 0.5 }, steady_state_vs_flip);
+
+function steady_state_vs_flip() {
+  const TR = +c3.TR.value;
+  const alpha_deg = linspace(0, 90, 1000);
+  const traces = [], shapes = [];
+  const colors = ['#1f77b4', '#ff7f0e'];
+  [+c3.T1a.value, +c3.T1b.value].forEach((T1, k) => {
+    const E1 = Math.exp(-TR / T1);
+    const Mxy = alpha_deg.map(a => {
+      const al = a * Math.PI / 180;
+      return (1 - E1) / (1 - Math.cos(al) * E1) * Math.sin(al);
+    });
+    traces.push(line(alpha_deg, Mxy, `M<sub>xy</sub>, T1 = ${T1} s`, { line: { color: colors[k] } }));
+    const ernst = Math.acos(E1) * 180 / Math.PI;
+    shapes.push({ type: 'line', x0: ernst, x1: ernst, yref: 'paper', y0: 0, y1: 1, line: { color: colors[k], dash: 'dot' } });
+  });
+  plot('p3', traces, { title: `TR = ${(1e3 * TR).toFixed(0)} ms`, shapes,
+                       xaxis: { title: 'Flip angle [deg]', range: [0, 90] }, yaxis: { title: 'Magnetization [a.u.]' } });
+}
+
+spgr_sim();
+steady_state_vs_T1();
+steady_state_vs_flip();
+</script>
+</body>
+</html>
