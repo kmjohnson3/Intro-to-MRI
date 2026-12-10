@@ -39,18 +39,22 @@
 
   <section class="demo">
     <h2>2. Designing the gradients</h2>
-    <p>This sets up a sampling experiment very much like a scanner would. Two system limits are hard coded here:
-      G<sub>max</sub> = 50&nbsp;mT/m, the maximum gradient strength (typically 20&ndash;80&nbsp;mT/m), and a slew rate
-      of 100&nbsp;T/m/s, the maximum rate the gradient can change (typically 80&ndash;200&nbsp;T/m/s). The field of
-      view in x is fixed at 240&nbsp;mm. The k-space position is the integral of the gradient:
+    <p>This sets up a sampling experiment very much like a scanner would. Two system limits are set with sliders:
+      G<sub>max</sub>, the maximum gradient strength (typically 20&ndash;80&nbsp;mT/m), and the maximum slew rate,
+      the fastest the gradient can change (typically 80&ndash;200&nbsp;T/m/s). The field of view in x is fixed at
+      240&nbsp;mm. The k-space position is the integral of the gradient:
       k(t) = &gamma;&#773; &int; G(t) dt.</p>
     <ul>
       <li><b>BW</b>: the readout bandwidth (&plusmn;BW/2 across the FOV), which sets the readout gradient strength</li>
       <li><b>k<sub>max,x</sub>, k<sub>max,y</sub></b>: the extent of k-space, which sets the resolution (&Delta;x = 1/(2k<sub>max</sub>))</li>
       <li><b>&Delta;k<sub>y</sub></b>: the spacing of the phase encodes, which sets the FOV in y (FOV = 1/&Delta;k<sub>y</sub>)</li>
+      <li><b>G<sub>max</sub> and slew rate</b>: lower them and watch the prephasers and ramps get longer. Why can't
+        G<sub>max</sub> be lower than the readout gradient?</li>
     </ul>
     <div class="row">
-      <div class="controls" id="c2"></div>
+      <div class="controls" id="c2">
+        <div class="info" id="info2" style="color: #c5050c"></div>
+      </div>
       <div class="plots">
         <div class="plot half" id="p2a"></div>
         <div class="plot half" id="p2b"></div>
@@ -161,12 +165,23 @@ function show_truth() {
   const img = fft2c(ks.re, ks.im, N, N, true);
   const mag = img.re.map((r, i) => Math.hypot(r, img.im[i]));
   showImage('p1a', logk, N, N, { title: 'Log of k-space magnitude [truth]', zmin: Math.log(1e-8) });
-  showImage('p1b', mag, N, N, { title: 'Image [truth]' });
+  // Label the fat ring (90 to 110 mm radius): an arrow from the corner to the ring at 45 degrees
+  const px_per_m = N / FOV, r = 100e-3 * px_per_m * Math.SQRT1_2;
+  const fat_label = { x: N / 2 + r, y: N / 2 - r, ax: N - 40, ay: 30, axref: 'x', ayref: 'y', text: 'Fat',
+                      showarrow: true, arrowcolor: '#ffcc00', arrowwidth: 2, font: { color: '#ffcc00', size: 16 } };
+  showImage('p1b', mag, N, N, { title: 'Image [truth]', layout: { annotations: [fat_label] } });
 }
 
 // ---------------------------------------------------------------
 // 2. Gradient design
 // ---------------------------------------------------------------
+
+// Trapezoid shape with peak 1, sampled every dT: n_ramp points up (1/n, 2/n, ... 1), n_flat points at 1, and
+// n_ramp points down (... 1/n, 0). Every step changes by at most 1/n_ramp, so the slew rate is exactly peak/(n_ramp dT).
+function trapezoid(n_ramp, n_flat) {
+  const up = Array.from({ length: n_ramp }, (_, i) => (i + 1) / n_ramp);
+  return [...up, ...new Array(n_flat).fill(1), ...up.slice().reverse().slice(1), 0];
+}
 
 // Gradient lobe with a given area [s*T/m] using the system limits.
 // It is a triangle when the area is small and a trapezoid otherwise.
@@ -181,11 +196,12 @@ function build_prephaser(area, slew, gmax, dT) {
     pwa = t_rise;                             // trapezoid
     pw = (Math.abs(area) - area_min_trap) / gmax;
   }
-  // Round to the system resolution and build attack, flat top, decay
-  const n_pw = Math.round(pw / dT), n_pwa = Math.round(pwa / dT);
-  const g = [...linspace(0, 1, n_pwa), ...new Array(n_pw).fill(1), ...linspace(1, 0, n_pwa)];
+  // Round up to the system resolution (so the lobe is never shorter than needed), build attack, flat top, decay,
+  // and scale it to the exact area. Rounding up means the scale only goes down, so Gmax and the slew rate hold.
+  const n_pw = Math.ceil(pw / dT - 1e-9), n_pwa = Math.max(1, Math.ceil(pwa / dT - 1e-9));
+  const g = trapezoid(n_pwa, n_pw);
   const sum = g.reduce((a, b) => a + b, 0);
-  return g.map(v => sum > 0 ? v * area / (dT * sum) : 0);
+  return g.map(v => v * area / (dT * sum));
 }
 
 // Readout gradient: ramp up, flat top (sampled), ramp down.
@@ -197,18 +213,21 @@ function build_readout(BW, FOV, kmax, slew, gmax, dT) {
   const Tread = area / amp_freq;
   const n_pw = Math.round(Tread / dT);
   const Tramp = amp_freq / slew;
-  const n_pwa = Math.round(Tramp / dT);
+  const n_pwa = Math.max(1, Math.ceil(Tramp / dT - 1e-9));   // round up so the slew rate is not exceeded
 
-  const g = [...linspace(0, 1, n_pwa), ...new Array(n_pw).fill(1), ...linspace(1, 0, n_pwa)].map(v => v * amp_freq);
+  const g = trapezoid(n_pwa, n_pw).map(v => v * amp_freq);
   const idx = [...new Array(n_pwa).fill(false), ...new Array(n_pw).fill(true), ...new Array(n_pwa).fill(false)];
-  const pre_phase_area = -0.5 * Tramp * amp_freq - 0.5 * Tread * amp_freq;
+  // Prephaser area that puts k = 0 at the center of the flat top: the area of the ramp up, (n+1)/2 samples,
+  // plus half of the flat top, (n_pw+1)/2 samples (computed from the samples so it is exact)
+  const pre_phase_area = -amp_freq * dT * ((n_pwa + 1) / 2 + (n_pw + 1) / 2);
   return { g, pre_phase_area, idx };
 }
 
 // Gradients and k-space trajectory for a readout with phase encoding (for the largest phase encode)
-function calc_2d_gradients(BW, kmax_x, kmax_y) {
+//   gmax [T/m] and slew [T/m/s] are the system limits
+function calc_2d_gradients(BW, kmax_x, kmax_y, gmax, slew) {
   // System parameters (fixed in this simulation)
-  const FOV = 0.24, gmax = 50e-3, slew = 100, dT = 4e-6;
+  const FOV = 0.24, dT = 4e-6;
 
   const read = build_readout(BW, FOV, kmax_x, slew, gmax, dT);
   let gx_pre = build_prephaser(read.pre_phase_area, slew, gmax, dT);
@@ -229,35 +248,58 @@ function calc_2d_gradients(BW, kmax_x, kmax_y) {
     sx += gx[i]; sy += gy[i];
     kx.push(GAMMA_BAR * sx * dT); ky.push(GAMMA_BAR * sy * dT); kt.push(dT * i);
   }
-  return { gx, gy, kx, ky, kt, idx };
+  // The readout gradient strength is set by BW and FOV, so it can be larger than gmax
+  const read_amp = BW / (GAMMA_BAR * FOV);
+  return { gx, gy, kx, ky, kt, idx, too_strong: read_amp > gmax * (1 + 1e-9), read_amp };
+}
+
+// Warning text when the readout needs more than Gmax (a scanner would refuse this protocol)
+function gmax_warning(g, gmax) {
+  return g.too_strong ? `Not possible: the readout needs ${(g.read_amp * 1e3).toFixed(1)} mT/m, more than ` +
+    `Gmax = ${(gmax * 1e3).toFixed(0)} mT/m. Lower the BW or raise Gmax.` : '';
 }
 
 const c2 = {};
-c2.BW   = addSlider('c2', { label: 'BW [kHz]', min: 62.5, max: 250, step: 0.5, value: 125 }, plot_gradient);
+c2.BW   = addSlider('c2', { label: 'BW [kHz]', min: 15.625, max: 250, step: 0.125, value: 125 }, plot_gradient);
 c2.resx = addSlider('c2', { label: 'Resolution x = 1/(2 k<sub>max,x</sub>) [mm]', min: 0.5, max: 10, step: 0.1, value: 1 }, plot_gradient);
 c2.resy = addSlider('c2', { label: 'Resolution y = 1/(2 k<sub>max,y</sub>) [mm]', min: 0.5, max: 10, step: 0.1, value: 1 }, plot_gradient);
-c2.fovy = addSlider('c2', { label: 'FOV y = 1/&Delta;k<sub>y</sub> [mm]', min: 10, max: 240, step: 1, value: 10 }, plot_gradient);
+c2.fovy = addSlider('c2', { label: 'FOV y = 1/&Delta;k<sub>y</sub> [mm]', min: 10, max: 240, step: 1, value: 30 }, plot_gradient);
+c2.gmax = addSlider('c2', { label: 'G<sub>max</sub> [mT/m]', min: 10, max: 100, step: 1, value: 50 }, plot_gradient);
+c2.slew = addSlider('c2', { label: 'Max slew rate [T/m/s]', min: 20, max: 250, step: 5, value: 100 }, plot_gradient);
+$('c2').appendChild($('info2'));   // keep the text below the sliders
 
 function plot_gradient() {
   const kmax_x = 1 / (2 * c2.resx.value * 1e-3), kmax_y = 1 / (2 * c2.resy.value * 1e-3), dk_y = 1 / (c2.fovy.value * 1e-3);
-  const g = calc_2d_gradients(c2.BW.value * 1e3, kmax_x, kmax_y);
+  const gmax = c2.gmax.value * 1e-3, slew = +c2.slew.value;
+  const g = calc_2d_gradients(c2.BW.value * 1e3, kmax_x, kmax_y, gmax, slew);
+  $('info2').textContent = gmax_warning(g, gmax);
 
-  // One line per phase encode, scaled from -1 to 1 (drawing at most ~21 of them keeps the plot fast)
+  // One line for every phase encode, scaled from -1 to 1, colored with a dark spectral colormap from the most negative
+  // to the most positive phase encode. To keep hundreds of lines fast, lines are grouped into at most 64 colors
+  // (one trace per color, with gaps (null) between lines) and drawn with WebGL (scattergl).
   const Npe = Math.floor(2 * kmax_y / dk_y + 1);
   const ky_scale = linspace(-1, 1, Npe);
-  const every = Math.max(1, Math.ceil(Npe / 21));
+  const NCOLOR = Math.min(Npe, 64);
 
   const t = g.kt.map(v => v * 1e3);
-  const gyLines = [], kyLines = [];
-  for (let i = 0; i < Npe; i += every) {
-    const s = ky_scale[i], opts = { showlegend: false, line: { width: 1 } };
-    gyLines.push(line(t, g.gy.map(v => v * s * 1e3), '', opts));
-    kyLines.push(line(t, g.ky.map(v => v * s / 1e3), '', opts));
+  const groups = Array.from({ length: NCOLOR }, () => ({ t: [], gy: [], ky: [] }));
+  for (let i = 0; i < Npe; i++) {
+    const s = ky_scale[i], grp = groups[Math.floor(i * NCOLOR / Npe)];
+    for (let j = 0; j < t.length; j++) { grp.t.push(t[j]); grp.gy.push(g.gy[j] * s * 1e3); grp.ky.push(g.ky[j] * s / 1e3); }
+    grp.t.push(null); grp.gy.push(null); grp.ky.push(null);
   }
+  const color = k => darkSpectral(NCOLOR === 1 ? 0.5 : k / (NCOLOR - 1));
+  const opts = k => ({ type: 'scattergl', showlegend: false, line: { width: 1, color: color(k) } });
+  const gyLines = groups.map((grp, k) => line(grp.t, grp.gy, '', opts(k)));
+  const kyLines = groups.map((grp, k) => line(grp.t, grp.ky, '', opts(k)));
   const tx = { title: 'Time [ms]' };
-  plot('p2a', [line(t, g.gx.map(v => v * 1e3), 'G<sub>x</sub>')], { xaxis: tx, yaxis: { title: 'G<sub>x</sub> [mT/m]', range: [-50, 50] } });
+  const grange = 1.1 * Math.max(gmax, g.read_amp) * 1e3;   // y range: a little more than the largest gradient
+  // Dotted lines at +-Gmax
+  const gmax_lines = { shapes: [1, -1].map(sgn => ({ type: 'line', xref: 'paper', x0: 0, x1: 1, y0: sgn * gmax * 1e3, y1: sgn * gmax * 1e3,
+                                                     line: { color: 'gray', width: 1, dash: 'dot' } })) };
+  plot('p2a', [line(t, g.gx.map(v => v * 1e3), 'G<sub>x</sub>')], { xaxis: tx, yaxis: { title: 'G<sub>x</sub> [mT/m]', range: [-grange, grange] }, ...gmax_lines });
   plot('p2b', [line(t, g.kx.map(v => v / 1e3), 'k<sub>x</sub>')], { xaxis: tx, yaxis: { title: 'k<sub>x</sub> [1/mm]' } });
-  plot('p2c', gyLines, { xaxis: tx, yaxis: { title: 'G<sub>y</sub> [mT/m]', range: [-50, 50] }, title: `${Npe} phase encodes` });
+  plot('p2c', gyLines, { xaxis: tx, yaxis: { title: 'G<sub>y</sub> [mT/m]', range: [-grange, grange] }, title: `${Npe} phase encodes`, ...gmax_lines });
   plot('p2d', kyLines, { xaxis: tx, yaxis: { title: 'k<sub>y</sub> [1/mm]' } });
 }
 
@@ -266,12 +308,14 @@ function plot_gradient() {
 // ---------------------------------------------------------------
 const c3 = {};
 const slow = { live: false };   // these update when the slider is released
-c3.BW    = addSlider('c3', { label: 'BW [kHz]', min: 62.5, max: 250, step: 0.5, value: 125, ...slow }, sim_and_plot);
+c3.BW    = addSlider('c3', { label: 'BW [kHz]', min: 15.625, max: 250, step: 0.125, value: 125, ...slow }, sim_and_plot);
 c3.resx  = addSlider('c3', { label: 'Resolution x [mm]', min: 0.5, max: 10, step: 0.1, value: 1, ...slow }, sim_and_plot);
 c3.resy  = addSlider('c3', { label: 'Resolution y [mm]', min: 0.5, max: 10, step: 0.1, value: 1, ...slow }, sim_and_plot);
-c3.fovy  = addSlider('c3', { label: 'FOV y = 1/&Delta;k<sub>y</sub> [mm]', min: 80, max: 480, step: 10, value: 480, ...slow }, sim_and_plot);
+c3.fovy  = addSlider('c3', { label: 'FOV y = 1/&Delta;k<sub>y</sub> [mm]', min: 80, max: 480, step: 10, value: 240, ...slow }, sim_and_plot);
 c3.noise = addSlider('c3', { label: 'Noise level', min: 0, max: 0.02, step: 0.0002, value: 0, ...slow }, sim_and_plot);
 c3.avg   = addSlider('c3', { label: 'Averages', min: 1, max: 4, step: 1, value: 1, ...slow }, sim_and_plot);
+c3.gmax  = addSlider('c3', { label: 'G<sub>max</sub> [mT/m]', min: 10, max: 100, step: 1, value: 50, ...slow }, sim_and_plot);
+c3.slew  = addSlider('c3', { label: 'Max slew rate [T/m/s]', min: 20, max: 250, step: 5, value: 100, ...slow }, sim_and_plot);
 $('c3').appendChild($('info3'));   // keep the text below the sliders
 
 function sim_and_plot() {
@@ -279,7 +323,8 @@ function sim_and_plot() {
   const kmax_x = 1 / (2 * c3.resx.value * 1e-3), kmax_y = 1 / (2 * c3.resy.value * 1e-3), dk_y = 1 / (c3.fovy.value * 1e-3);
 
   // k-space coordinates: the sampled part of the readout, repeated for each phase encode
-  const g = calc_2d_gradients(BW, kmax_x, kmax_y);
+  const gmax = c3.gmax.value * 1e-3, slew = +c3.slew.value;
+  const g = calc_2d_gradients(BW, kmax_x, kmax_y, gmax, slew);
   const kx = g.kx.filter((_, i) => g.idx[i]);
   const kt = g.kt.filter((_, i) => g.idx[i]);
   const ky_read = g.ky[g.idx.indexOf(true)];             // ky during the readout for the largest phase encode
@@ -316,7 +361,8 @@ function sim_and_plot() {
 
   showImage('p3', mag, cols.length, img.ny, { x: xs, y: ys, title: `${nx} readout points (${cols.length} inside the FOV) x ${Npe} phase encodes` });
   const scan_time = kt[kt.length - 1] * Npe * averages;
-  $('info3').textContent = `Minimum scan time = ${scan_time.toFixed(3)} s\nEcho time = ${(1e3 * meanOf(kt)).toFixed(2)} ms\nFOV y = ${(fov_y * 1e3).toFixed(0)} mm`;
+  $('info3').textContent = `Minimum scan time = ${scan_time.toFixed(3)} s\nEcho time = ${(1e3 * meanOf(kt)).toFixed(2)} ms\nFOV y = ${(fov_y * 1e3).toFixed(0)} mm` +
+                            (g.too_strong ? '\n\n' + gmax_warning(g, gmax) : '');
 }
 
 show_truth();
