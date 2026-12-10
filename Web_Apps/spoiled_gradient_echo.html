@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="common/style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
   <script src="common/mri.js"></script>
 </head>
 <body>
@@ -16,32 +19,32 @@
 </header>
 <main>
   <p>This page explores the Bloch equation solutions for a spoiled gradient echo (SPGR) sequence: a train of
-    RF pulses with flip angle &alpha; repeated every TR. After each TR any transverse magnetization left over is
-    destroyed ("spoiled"), so only M<sub>z</sub> carries over to the next excitation. The nutation solver has a
-    special <code>spoil</code> flag that sets M<sub>xy</sub> to zero. We could simulate the dephasing process
+    RF pulses with flip angle \(\alpha\) repeated every \(\mathrm{TR}\). After each \(\mathrm{TR}\) any transverse magnetization left over is
+    destroyed ("spoiled"), so only \(M_z\) carries over to the next excitation. The nutation solver has a
+    special <code>spoil</code> flag that sets \(M_{xy}\) to zero. We could simulate the dephasing process
     explicitly, but that adds a lot of complexity.</p>
   <p>The key parameters are:</p>
   <ul>
-    <li><b>TR</b> sets the time between pulses, typically 1 to 1000&nbsp;ms</li>
-    <li><b>&alpha;</b> sets the flip angle, typically 0&deg; to 90&deg;</li>
-    <li><b>TE</b> is the time after the excitation and determines how much T2* weighting is in the image</li>
+    <li>\(\mathbf{TR}\) sets the time between pulses, typically 1 to 1000&nbsp;ms</li>
+    <li>\(\boldsymbol{\alpha}\) sets the flip angle, typically 0&deg; to 90&deg;</li>
+    <li>\(\mathbf{TE}\) is the time after the excitation and determines how much \(T_2^*\) weighting is in the image</li>
   </ul>
-  <p>The timing diagram in section 1 shows the sequence for the current settings. Each RF pulse (B<sub>1</sub>) is
-    drawn with a height set by its flip angle. A readout gradient is centered at TE, and a spoiler gradient at the end
-    of each TR dephases (spoils) whatever transverse magnetization is left. The bottom row is the signal
-    |M<sub>xy</sub>| after each pulse, decaying with T2*. It is sampled at TE.</p>
+  <p>The timing diagram in section 1 shows the sequence for the current settings. Each RF pulse (\(B_1\)) is
+    drawn with a height set by its flip angle. A readout gradient is centered at \(\mathrm{TE}\), and a spoiler gradient at the end
+    of each \(\mathrm{TR}\) dephases (spoils) whatever transverse magnetization is left. The bottom row is the signal
+    \(|M_{xy}|\) after each pulse, decaying with \(T_2^*\). It is sampled at \(\mathrm{TE}\).</p>
 
   <section class="demo">
     <h2>1. Signal evolution over a train of excitations</h2>
     <p>Change the parameters and check that the signal changes as you expect. Pay attention to the magnetization
-      at the end of the chain: does it reach a steady state? How many TRs does that take? The dots mark the signal
-      measured at TE in each TR.</p>
+      at the end of the chain: does it reach a steady state? How many \(\mathrm{TR}\)s does that take? The dots mark the signal
+      measured at \(\mathrm{TE}\) in each \(\mathrm{TR}\).</p>
     <div class="row">
       <div class="controls" id="c1"></div>
       <div class="plots">
         <div class="diagram">
           <div id="timing"></div>
-          <p class="note">Timing diagram for the first few TRs. TE and the T2* decay are drawn to scale within each TR.</p>
+          <p class="note">Timing diagram for the first few \(\mathrm{TR}\)s. \(\mathrm{TE}\) and the \(T_2^*\) decay are drawn to scale within each \(\mathrm{TR}\).</p>
         </div>
         <div class="plot tall" id="p1"></div>
       </div>
@@ -49,12 +52,10 @@
   </section>
 
   <section class="demo">
-    <h2>2. Steady state signal vs. T1</h2>
-    <p>In the steady state the magnetization is the same from one excitation to the next. Just before each
-      excitation the longitudinal magnetization approaches</p>
-    <p class="eq">M<sub>z</sub><sup>&minus;</sup> = M<sub>0</sub> (1 &minus; e<sup>&minus;TR/T1</sup>) / (1 &minus; cos&alpha; e<sup>&minus;TR/T1</sup>)</p>
-    <p>and is tipped into the transverse plane by the flip angle:</p>
-    <p class="eq">M<sub>xy</sub> = M<sub>z</sub><sup>&minus;</sup> sin&alpha;</p>
+    <h2>2. Steady state magnetization in z vs. \(T_1\)</h2>
+    <p>In the steady state, the magnetization is the same from one excitation to the next. Just before each
+      excitation the longitudinal (z) magnetization approaches</p>
+    <p class="eq">$$M_z^- = M_0\, \frac{1 - e^{-\mathrm{TR}/T_1}}{1 - \cos\alpha\; e^{-\mathrm{TR}/T_1}}$$</p>
     <div class="row">
       <div class="controls" id="c2"></div>
       <div class="plots"><div class="plot" id="p2"></div></div>
@@ -63,11 +64,16 @@
 
   <section class="demo">
     <h2>3. Signal vs. flip angle</h2>
+    <p>The signal comes from the steady state \(M_z^-\) of section 2, tipped into the transverse plane by the flip
+      angle:</p>
+    <p class="eq">$$M_{xy} = M_z^- \sin\alpha$$</p>
+    <p>Combining this with the steady state \(M_z^-\) gives the steady state signal:</p>
+    <p class="eq">$$M_{xy} = M_0\, \frac{\left(1 - e^{-\mathrm{TR}/T_1}\right) \sin\alpha}{1 - \cos\alpha\; e^{-\mathrm{TR}/T_1}}$$</p>
     <ul>
-      <li>Can you maximize the difference between two tissues with different T1 values?</li>
-      <li>How might you choose the TR?</li>
+      <li>Can you maximize the difference between two tissues with different \(T_1\) values?</li>
+      <li>How might you choose the \(\mathrm{TR}\)?</li>
       <li>How might you choose the flip angle? The dotted lines mark the <b>Ernst angle</b>
-        &alpha;<sub>E</sub> = arccos(e<sup>&minus;TR/T1</sup>), which gives each tissue its maximum signal.</li>
+        \(\alpha_E = \arccos\left(e^{-\mathrm{TR}/T_1}\right)\), which gives each tissue its maximum signal.</li>
     </ul>
     <div class="row">
       <div class="controls" id="c3"></div>
@@ -81,12 +87,12 @@
 // 1. Train of excitations simulated with the nutation solver
 // ---------------------------------------------------------------
 const c1 = {};
-c1.T1    = addSlider('c1', { label: 'T1 [s]', min: 0.1, max: 5, step: 0.01, value: 1 }, spgr_sim);
-c1.T2    = addSlider('c1', { label: 'T2* [s]', min: 0.01, max: 0.5, step: 0.01, value: 0.05 }, spgr_sim);
-c1.TR    = addSlider('c1', { label: 'TR [s]', min: 0.01, max: 5, step: 0.01, value: 0.2 }, spgr_sim);
+c1.T1    = addSlider('c1', { label: '\\(T_1\\) [s]', min: 0.1, max: 5, step: 0.01, value: 1 }, spgr_sim);
+c1.T2    = addSlider('c1', { label: '\\(T_2^*\\) [s]', min: 0.01, max: 0.5, step: 0.01, value: 0.05 }, spgr_sim);
+c1.TR    = addSlider('c1', { label: '\\(\\mathrm{TR}\\) [s]', min: 0.01, max: 5, step: 0.01, value: 0.2 }, spgr_sim);
 c1.freq  = addSlider('c1', { label: 'Off resonance [Hz]', min: -100, max: 100, step: 1, value: 0 }, spgr_sim);
 c1.alpha = addSlider('c1', { label: 'Flip [deg]', min: 0, max: 90, step: 1, value: 30 }, spgr_sim);
-c1.TE    = addSlider('c1', { label: 'TE [ms]', min: 1, max: 100, step: 1, value: 10 }, spgr_sim);
+c1.TE    = addSlider('c1', { label: '\\(\\mathrm{TE}\\) [ms]', min: 1, max: 100, step: 1, value: 10 }, spgr_sim);
 c1.simT  = addSlider('c1', { label: 'Simulation time [s]', min: 1, max: 20, step: 0.5, value: 5 }, spgr_sim);
 
 function make_excite_chain(TR, alpha, nexcite, steps_per_TR) {
@@ -193,26 +199,25 @@ function draw_timing(TR, TE, alpha, T1, T2star) {
 // 2. Steady state vs T1
 // ---------------------------------------------------------------
 const c2 = {};
-c2.TR    = addSlider('c2', { label: 'TR [s]', min: 0.01, max: 2, step: 0.01, value: 0.1 }, steady_state_vs_T1);
+c2.TR    = addSlider('c2', { label: '\\(\\mathrm{TR}\\) [s]', min: 0.01, max: 2, step: 0.01, value: 0.1 }, steady_state_vs_T1);
 c2.alpha = addSlider('c2', { label: 'Flip [deg]', min: 0, max: 90, step: 1, value: 30 }, steady_state_vs_T1);
 
 function steady_state_vs_T1() {
   const TR = +c2.TR.value, alpha = c2.alpha.value * Math.PI / 180;
   const T1 = linspace(0.01, 5, 1000);
   const Mz = T1.map(t1 => (1 - Math.exp(-TR / t1)) / (1 - Math.cos(alpha) * Math.exp(-TR / t1)));
-  const Mxy = Mz.map(mz => mz * Math.sin(alpha));
-  plot('p2', [line(T1, Mxy, 'M<sub>xy</sub>'), line(T1, Mz, 'M<sub>z</sub><sup>&minus;</sup>')],
+  plot('p2', [line(T1, Mz, 'M<sub>z</sub><sup>&minus;</sup>')],
        { title: `TR = ${(1e3 * TR).toFixed(0)} ms, flip angle = ${c2.alpha.value} degrees`,
-         xaxis: { title: 'T1 [s]' }, yaxis: { title: 'Magnetization [a.u.]', range: [0, 1.1] } });
+         xaxis: { title: 'T1 [s]' }, yaxis: { title: 'M<sub>z</sub><sup>&minus;</sup> [a.u.]', range: [0, 1.1] } });
 }
 
 // ---------------------------------------------------------------
 // 3. Steady state vs flip angle for two tissues
 // ---------------------------------------------------------------
 const c3 = {};
-c3.TR  = addSlider('c3', { label: 'TR [s]', min: 0.01, max: 2, step: 0.01, value: 0.1 }, steady_state_vs_flip);
-c3.T1a = addSlider('c3', { label: 'T1 tissue 1 [s]', min: 0.1, max: 5, step: 0.05, value: 1 }, steady_state_vs_flip);
-c3.T1b = addSlider('c3', { label: 'T1 tissue 2 [s]', min: 0.1, max: 5, step: 0.05, value: 0.5 }, steady_state_vs_flip);
+c3.TR  = addSlider('c3', { label: '\\(\\mathrm{TR}\\) [s]', min: 0.01, max: 2, step: 0.01, value: 0.1 }, steady_state_vs_flip);
+c3.T1a = addSlider('c3', { label: '\\(T_1\\) tissue 1 [s]', min: 0.1, max: 5, step: 0.05, value: 1 }, steady_state_vs_flip);
+c3.T1b = addSlider('c3', { label: '\\(T_1\\) tissue 2 [s]', min: 0.1, max: 5, step: 0.05, value: 0.5 }, steady_state_vs_flip);
 
 function steady_state_vs_flip() {
   const TR = +c3.TR.value;
@@ -230,7 +235,7 @@ function steady_state_vs_flip() {
     shapes.push({ type: 'line', x0: ernst, x1: ernst, yref: 'paper', y0: 0, y1: 1, line: { color: colors[k], dash: 'dot' } });
   });
   plot('p3', traces, { title: `TR = ${(1e3 * TR).toFixed(0)} ms`, shapes,
-                       xaxis: { title: 'Flip angle [deg]', range: [0, 90] }, yaxis: { title: 'Magnetization [a.u.]' } });
+                       xaxis: { title: 'Flip angle [deg]', range: [0, 90] }, yaxis: { title: 'Signal M<sub>xy</sub> [a.u.]' } });
 }
 
 spgr_sim();

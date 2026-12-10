@@ -3,9 +3,9 @@
 Browser versions of the notebooks in [`NoteBooks/`](../NoteBooks) and
 [`AdvancedNoteBooks/`](../AdvancedNoteBooks). Use them online at
 https://kmjohnson3.github.io/Intro-to-MRI/Web_Apps/, or open [`index.html`](index.html) from a local copy
-(double-clicking it is fine). There is no server, no build step and no Python needed to use them. The only
-dependency is the [Plotly](https://plotly.com/javascript/) plotting library, which is loaded from a CDN, so an
-internet connection is required. The variational network page also loads TensorFlow.js.
+(double-clicking it is fine). There is no server, no build step and no Python needed to use them. They use two
+libraries loaded from a CDN, so an internet connection is required: [Plotly](https://plotly.com/javascript/) for the
+plots and [KaTeX](https://katex.org/) to typeset the equations. The variational network page also loads TensorFlow.js.
 
 | Page | Notebook |
 | --- | --- |
@@ -60,8 +60,10 @@ with the browser's built-in `DecompressionStream`.
   notebook (`make_spin_echo`, `generate_sinc`, `calc_2d_gradients`, `get_B`, ...).
 - `common/mri.js` holds the shared numerics: the Runge-Kutta and nutation Bloch solvers, an FFT, a Bessel
   function, and a few numpy-like helpers.
-- `common/ui.js` creates sliders and toggles (`addSlider`, `addToggle`, ...) and wraps Plotly (`plot`, `line`,
-  `showImage`).
+- `common/ui.js` creates sliders and toggles (`addSlider`, `addToggle`, ...), wraps Plotly (`plot`, `line`,
+  `showImage`), draws the SVG timing diagrams (`newDiagram`), and typesets equations with KaTeX (`renderMath`).
+- Equations are written in LaTeX in the HTML: `\( ... \)` inline and `$$ ... $$` on their own line. Plotly titles
+  and the timing diagrams keep HTML subscripts, since KaTeX can't render inside them.
 - `common/style.css` is the shared layout.
 
 Plain JavaScript (no frameworks, no modules) keeps every page working from `file://`.
@@ -77,7 +79,7 @@ Plain JavaScript (no frameworks, no modules) keeps every page working from `file
   is zero-padded in k-space before the FFT, which interpolates the image without changing the FOV.
 - **Basic images:** the noise is complex (real and imaginary parts) rather than real only.
 - **Field generation:** the field is computed only on the y = 0 plane, with fewer points per wire loop, which keeps
-  it interactive.
+  it interactive. The saddle coil points are spaced evenly along the wire, so 200 points match the notebook's 10,000.
 - **Constrained reconstruction:** the random sampling pattern is the same for every coil (the notebook draws a
   separate one per coil). Wavelets are Daubechies-4 with periodic boundaries, and the edge transform is a one-level
   undecimated Haar transform, both written out in the page instead of using PyWavelets. The default λ is 10⁻⁶

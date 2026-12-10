@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="common/style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
   <script src="common/mri.js"></script>
 </head>
 <body>
@@ -15,17 +18,17 @@
   <h1>Spin Echo</h1>
 </header>
 <main>
-  <p>This page explores the Bloch equation solutions for a spin echo sequence: a 90&deg;<sub>x</sub> excitation,
-    a 180&deg;<sub>y</sub> refocusing pulse at TE/2, and a spin echo at TE. This is repeated every TR. A spoiler (dephasing) gradient at the end of each TR sets any
-    transverse magnetization left over to zero, so only M<sub>z</sub> carries over to the next excitation.
+  <p>This page explores the Bloch equation solutions for a spin echo sequence: a \(90^\circ_x\) excitation,
+    a \(180^\circ_y\) refocusing pulse at \(\mathrm{TE}/2\), and a spin echo at \(\mathrm{TE}\). This is repeated every \(\mathrm{TR}\). A spoiler (dephasing) gradient at the end of each \(\mathrm{TR}\) sets any
+    transverse magnetization left over to zero, so only \(M_z\) carries over to the next excitation.
     The simulation uses the nutation (event based) solver.</p>
   <ul>
-    <li><b>TR</b> sets the time between excitations, typically 0.5 to 10&nbsp;s</li>
-    <li><b>TE</b> is the time from the excitation to the spin echo and determines how much T2 weighting is
+    <li>\(\mathbf{TR}\) sets the time between excitations, typically 0.5 to 10&nbsp;s</li>
+    <li>\(\mathbf{TE}\) is the time from the excitation to the spin echo and determines how much \(T_2\) weighting is
       in the image, typically 20 to 200&nbsp;ms</li>
   </ul>
-  <p>Each section has a timing diagram for its current settings, showing the first TR to scale: the RF pulses
-    (B<sub>1</sub>) and the signal |M<sub>xy</sub>| from the simulation, with the spin echo at TE.</p>
+  <p>Each section has a timing diagram for its current settings, showing the first \(\mathrm{TR}\) to scale: the RF pulses
+    (\(B_1\)) and the signal \(|M_{xy}|\) from the simulation, with the spin echo at \(\mathrm{TE}\).</p>
 
   <section class="demo">
     <h2>1. Signal evolution for a single frequency</h2>
@@ -43,13 +46,13 @@
 
   <section class="demo">
     <h2>2. Signal evolution for multiple frequencies</h2>
-    <p>Here 200 spins (isochromats) with a spread of frequencies are simulated, which mimics the R2' effect of
-      field inhomogeneity. The faint lines are M<sub>x</sub> (blue) and M<sub>y</sub> (pink) for some of the
+    <p>Here 200 spins (isochromats) with a spread of frequencies are simulated, which mimics the \(R_2'\) effect of
+      field inhomogeneity. The faint lines are \(M_x\) (blue) and \(M_y\) (pink) for some of the
       individual spins (set how many with "Number of spins shown"), and the black line is the magnitude of their average, which is the signal we measure.
       Do you get a spin echo now? When does it occur?</p>
-    <p><b>Things to try:</b> add a B0 offset, which shifts all the frequencies (for example a poorly shimmed or
+    <p><b>Things to try:</b> add a \(B_0\) offset, which shifts all the frequencies (for example a poorly shimmed or
       off-center region).
-      What happens to M<sub>x</sub> and M<sub>y</sub>? Does the echo still form at TE, with the same height?</p>
+      What happens to \(M_x\) and \(M_y\)? Does the echo still form at \(\mathrm{TE}\), with the same height?</p>
     <div class="row">
       <div class="controls" id="c2"></div>
       <div class="plots">
@@ -151,10 +154,10 @@ function draw_timing(div, TR, TE, t, mxy) {
 // 1. Single frequency
 // ---------------------------------------------------------------
 const c1 = {};
-c1.T1   = addSlider('c1', { label: 'T1 [s]', min: 0.3, max: 5, step: 0.1, value: 1 }, spin_echo_sim);
-c1.T2   = addSlider('c1', { label: 'T2 [s]', min: 0.1, max: 5, step: 0.01, value: 0.1 }, spin_echo_sim);
-c1.TE   = addSlider('c1', { label: 'TE [s]', min: 0.01, max: 2, step: 0.001, value: 0.3 }, spin_echo_sim);
-c1.TR   = addSlider('c1', { label: 'TR [s]', min: 0.5, max: 5, step: 0.1, value: 2 }, spin_echo_sim);
+c1.T1   = addSlider('c1', { label: '\\(T_1\\) [s]', min: 0.3, max: 5, step: 0.1, value: 1 }, spin_echo_sim);
+c1.T2   = addSlider('c1', { label: '\\(T_2\\) [s]', min: 0.1, max: 5, step: 0.01, value: 0.1 }, spin_echo_sim);
+c1.TE   = addSlider('c1', { label: '\\(\\mathrm{TE}\\) [s]', min: 0.01, max: 2, step: 0.001, value: 0.3 }, spin_echo_sim);
+c1.TR   = addSlider('c1', { label: '\\(\\mathrm{TR}\\) [s]', min: 0.5, max: 5, step: 0.1, value: 2 }, spin_echo_sim);
 c1.freq = addSlider('c1', { label: 'Freq. offset [Hz]', min: -20, max: 20, step: 0.1, value: 2 }, spin_echo_sim);
 c1.simT = addSlider('c1', { label: 'Simulation time [s]', min: 0.5, max: 20, step: 0.5, value: 4 }, spin_echo_sim);
 
@@ -174,14 +177,14 @@ function spin_echo_sim() {
 // 2. Many frequencies (R2' effect)
 // ---------------------------------------------------------------
 const c2 = {};
-c2.T1      = addSlider('c2', { label: 'T1 [s]', min: 0.3, max: 5, step: 0.1, value: 2 }, spin_echo_sim_mf);
-c2.T2      = addSlider('c2', { label: 'T2 [s]', min: 0.1, max: 5, step: 0.01, value: 1 }, spin_echo_sim_mf);
-c2.TE      = addSlider('c2', { label: 'TE [s]', min: 0.01, max: 2, step: 0.001, value: 0.5 }, spin_echo_sim_mf);
-c2.TR      = addSlider('c2', { label: 'TR [s]', min: 0.5, max: 2, step: 0.1, value: 2 }, spin_echo_sim_mf);
-c2.deltaB0 = addSlider('c2', { label: 'B0 range [Hz]', min: 0, max: 20, step: 1, value: 10 }, spin_echo_sim_mf);
-c2.offset  = addSlider('c2', { label: 'B0 offset [Hz]', min: -20, max: 20, step: 0.5, value: 0 }, spin_echo_sim_mf);
+c2.T1      = addSlider('c2', { label: '\\(T_1\\) [s]', min: 0.3, max: 5, step: 0.1, value: 2 }, spin_echo_sim_mf);
+c2.T2      = addSlider('c2', { label: '\\(T_2\\) [s]', min: 0.1, max: 5, step: 0.01, value: 1 }, spin_echo_sim_mf);
+c2.TE      = addSlider('c2', { label: '\\(\\mathrm{TE}\\) [s]', min: 0.01, max: 2, step: 0.001, value: 0.5 }, spin_echo_sim_mf);
+c2.TR      = addSlider('c2', { label: '\\(\\mathrm{TR}\\) [s]', min: 0.5, max: 2, step: 0.1, value: 2 }, spin_echo_sim_mf);
+c2.deltaB0 = addSlider('c2', { label: '\\(B_0\\) range [Hz]', min: 0, max: 20, step: 1, value: 10 }, spin_echo_sim_mf);
+c2.offset  = addSlider('c2', { label: '\\(B_0\\) offset [Hz]', min: -20, max: 20, step: 0.5, value: 0 }, spin_echo_sim_mf);
 c2.Nshow   = addSlider('c2', { label: 'Number of spins shown', min: 0, max: 200, step: 1, value: 4 }, spin_echo_sim_mf);
-c2.nTR     = addSlider('c2', { label: 'Simulation time [number of TRs]', min: 1, max: 3, step: 1, value: 1 }, spin_echo_sim_mf);
+c2.nTR     = addSlider('c2', { label: 'Simulation time [number of \\(\\mathrm{TR}\\)s]', min: 1, max: 3, step: 1, value: 1 }, spin_echo_sim_mf);
 
 function spin_echo_sim_mf() {
   const TR = +c2.TR.value, TE = limit_TE(c2.TE, TR), deltaB0 = +c2.deltaB0.value, nTR = +c2.nTR.value;
