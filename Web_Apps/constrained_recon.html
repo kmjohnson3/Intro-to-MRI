@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="common/style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
   <script src="common/mri.js"></script>
 </head>
 <body>
@@ -33,30 +36,30 @@
   <section class="demo">
     <h2>The reconstruction</h2>
     <p><b>Subsampling.</b> The same options as the <a href="recon_real_data.html">reconstruction page</a>:
-      a stride in y (larger &Delta;k<sub>y</sub>), a smaller k<sub>max</sub> in x and y, and random sampling that
+      a stride in y (larger \(\Delta k_y\)), a smaller \(k_\text{max}\) in x and y, and random sampling that
       keeps this fraction of the k-space points (the central 5% is always kept). The random pattern is the same every
       time.</p>
-    <p><b>Forward and adjoint model.</b> The forward model E multiplies the image by each coil's sensitivity map and
-      Fourier transforms it. The adjoint E<sup>H</sup> inverse Fourier transforms each coil and sums them, weighted by
+    <p><b>Forward and adjoint model.</b> The forward model \(E\) multiplies the image by each coil's sensitivity map and
+      Fourier transforms it. The adjoint \(E^H\) inverse Fourier transforms each coil and sums them, weighted by
       the conjugate of the maps.</p>
-    <p><b>Gradient descent.</b> For the linear problem Loss(x) = ||Ex &minus; d||<sub>2</sub><sup>2</sup>,
-      the gradient is E<sup>H</sup>(Ex &minus; d). We step downhill:</p>
-    <p class="eq">x<sub>n+1</sub> = x<sub>n</sub> &minus; &alpha; E<sup>H</sup>(Ex<sub>n</sub> &minus; d), &nbsp;&nbsp;&alpha; = 1</p>
+    <p><b>Gradient descent.</b> For the linear problem \(\text{Loss}(x) = \|Ex - d\|_2^2\),
+      the gradient is \(E^H(Ex - d)\). We step downhill:</p>
+    <p class="eq">$$x_{n+1} = x_n - \alpha\, E^H(E x_n - d), \qquad \alpha = 1$$</p>
     <p><b>Alternating minimization with proximal operators.</b> A proximal operator minimizes
-      g(x) + &frac12;||x &minus; x<sub>0</sub>||<sub>2</sub><sup>2</sup>, where g(x) is the function we want small. The
-      second term keeps the solution from wandering away from the starting point x<sub>0</sub> (minimizing ||x||<sub>1</sub>
-      alone would just give x = 0). Each iteration takes two steps:</p>
+      \(g(x) + \tfrac{1}{2}\|x - x_0\|_2^2\), where \(g(x)\) is the function we want small. The
+      second term keeps the solution from wandering away from the starting point \(x_0\) (minimizing \(\|x\|_1\)
+      alone would just give \(x = 0\)). Each iteration takes two steps:</p>
     <ul>
       <li>a gradient descent step for the data (the linear part)</li>
       <li>a proximal step for the regularization: <b>L1</b> is soft thresholding (shrink every value toward zero by
-        &lambda;), and <b>L2</b> scales every value by 1/(1+&lambda;)</li>
+        \(\lambda\)), and <b>L2</b> scales every value by \(1/(1+\lambda)\)</li>
     </ul>
     <p><b>Transforms.</b> The regularization can be applied to the image itself (None), to <b>wavelet</b>
       coefficients (a multi-scale transform that compresses images well), or to <b>edges</b> (an undecimated Haar
       transform, which approximates total variation).</p>
     <p><b>Things to try:</b> set the stride to 2 or more, or random sampling to 0.25, and increase the iterations.
-      What does each iteration do with &lambda; very small (plain iterative SENSE)? Then switch to L1 with the edge
-      transform and sweep &lambda;. What happens when &lambda; is too large? Updates happen when you release a slider.
+      What does each iteration do with \(\lambda\) very small (plain iterative SENSE)? Then switch to L1 with the edge
+      transform and sweep \(\lambda\). What happens when \(\lambda\) is too large? Updates happen when you release a slider.
       The image updates every few iterations so you can watch it converge.</p>
     <div class="row">
       <div class="controls" id="c1"><div class="info" id="status1"></div></div>
@@ -74,10 +77,10 @@
       Fewer iterations make them faster.</p>
     <ul>
       <li><b>Sampling:</b> regular stride 4 vs. random 25% sampling, reconstructed with one gradient step (standard),
-        many steps (SENSE), and many steps with L1 edge regularization (L1-SENSE, &lambda; = 10<sup>&minus;6</sup>).</li>
-      <li><b>&lambda;:</b> L1-SENSE of the random 25% data for &lambda; from 10<sup>&minus;10</sup> to 10<sup>&minus;5</sup>.
-        The trade-off between the two errors (the "L-curve") and low, medium and high &lambda; images.</li>
-      <li><b>Transforms:</b> no transform vs. edges vs. wavelets, with L1 and &lambda; = 10<sup>&minus;6</sup>.</li>
+        many steps (SENSE), and many steps with L1 edge regularization (L1-SENSE, \(\lambda = 10^{-6}\)).</li>
+      <li>\(\boldsymbol{\lambda}\)<b>:</b> L1-SENSE of the random 25% data for \(\lambda\) from \(10^{-10}\) to \(10^{-5}\).
+        The trade-off between the two errors (the "L-curve") and low, medium and high \(\lambda\) images.</li>
+      <li><b>Transforms:</b> no transform vs. edges vs. wavelets, with L1 and \(\lambda = 10^{-6}\).</li>
     </ul>
     <div class="row">
       <div class="controls" id="c2"><div class="info" id="status2"></div></div>
@@ -456,10 +459,10 @@ async function start() {
   const slow = { live: false };
   c1.iter      = addSlider('c1', { label: 'Iterations', min: 1, max: 200, step: 1, value: 20, ...slow }, sample_and_plot);
   c1.accY      = addSlider('c1', { label: 'Stride in y', min: 1, max: 4, step: 1, value: 1, ...slow }, sample_and_plot);
-  c1.kmaxX     = addSlider('c1', { label: 'k<sub>max</sub> x', min: 0.1, max: 1, step: 0.1, value: 1, ...slow }, sample_and_plot);
-  c1.kmaxY     = addSlider('c1', { label: 'k<sub>max</sub> y', min: 0.1, max: 1, step: 0.1, value: 1, ...slow }, sample_and_plot);
+  c1.kmaxX     = addSlider('c1', { label: '\\(k_\\text{max}\\) x', min: 0.1, max: 1, step: 0.1, value: 1, ...slow }, sample_and_plot);
+  c1.kmaxY     = addSlider('c1', { label: '\\(k_\\text{max}\\) y', min: 0.1, max: 1, step: 0.1, value: 1, ...slow }, sample_and_plot);
   c1.rand      = addSlider('c1', { label: 'Random sampling fraction', min: 0.1, max: 1, step: 0.05, value: 1, ...slow }, sample_and_plot);
-  c1.lamda     = addSlider('c1', { label: 'log<sub>10</sub>(&lambda;)', min: -10, max: 0, step: 0.5, value: -6, ...slow }, sample_and_plot);
+  c1.lamda     = addSlider('c1', { label: '\\(\\log_{10}(\\lambda)\\)', min: -10, max: 0, step: 0.5, value: -6, ...slow }, sample_and_plot);
   c1.norm      = addSelect('c1', { label: 'Norm', options: [['1', 'L1'], ['2', 'L2']], value: '1' }, sample_and_plot);
   c1.transform = addSelect('c1', { label: 'Spatial transform', options: [['None', 'None'], ['Wavelet', 'Wavelet'], ['Edge', 'Edge']], value: 'None' }, sample_and_plot);
   $('c1').appendChild($('status1'));

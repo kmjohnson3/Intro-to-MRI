@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="common/style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
   <script src="common/mri.js"></script>
 </head>
 <body>
@@ -32,23 +35,23 @@
 
   <section class="demo">
     <h2>Subsampling and reconstruction</h2>
-    <p>The scanner samples the readout direction (k<sub>x</sub>, vertical here) at twice the rate needed for the
-      FOV, so the image is cropped to the middle half in that direction. Some data sets are padded at the edges of
+    <p>The scanner samples the readout direction (\(k_x\), vertical here) at twice the rate needed for the
+      \(\mathrm{FOV}\), so the image is cropped to the middle half in that direction. Some data sets are padded at the edges of
       k-space, and those edges hold small values left over from converting multi-coil data to a single coil.</p>
     <p><b>Subsampling</b> options:</p>
     <ul>
-      <li><b>Stride in y</b>: keep every Nth line, which increases &Delta;k<sub>y</sub></li>
-      <li><b>k<sub>max</sub> x, k<sub>max</sub> y</b>: keep only the center of k-space, which lowers k<sub>max</sub></li>
-      <li><b>Random sampling</b>: keep this fraction of the k<sub>y</sub> lines, chosen at random (1 = keep all)</li>
+      <li><b>Stride in y</b>: keep every Nth line, which increases \(\Delta k_y\)</li>
+      <li>\(\boldsymbol{k_\text{max}}\) <b>x,</b> \(\boldsymbol{k_\text{max}}\) <b>y</b>: keep only the center of k-space, which lowers \(k_\text{max}\)</li>
+      <li><b>Random sampling</b>: keep this fraction of the \(k_y\) lines, chosen at random (1 = keep all)</li>
     </ul>
     <p><b>Reconstruction</b> is an inverse Fourier transform after multiplying k-space by a Gaussian window
-      exp(&minus;k<sub>r</sub><sup>2</sup>/2&sigma;<sup>2</sup>), where k<sub>r</sub> runs from 0 at the center to
-      1 at the edge. A smaller "window amount" &sigma; filters more strongly.</p>
+      \(\exp\left(-k_r^2 / 2\sigma^2\right)\), where \(k_r\) runs from 0 at the center to
+      1 at the edge. A smaller "window amount" \(\sigma\) filters more strongly.</p>
     <p><b>Suggested changes</b> (start with all other parameters at 1):</p>
     <ul>
-      <li>Change the window from 1.0 to 0.3 (with k<sub>max</sub> x and y at 1). What is the effect?</li>
+      <li>Change the window from 1.0 to 0.3 (with \(k_\text{max}\) x and y at 1). What is the effect?</li>
       <li>Use a stride of 1, 2 and 3. Can you predict what the image will look like?</li>
-      <li>Set k<sub>max</sub> y to 1.0, 0.5 and 0.1. What happens to resolution and noise? Do any artifacts appear?</li>
+      <li>Set \(k_\text{max}\) y to 1.0, 0.5 and 0.1. What happens to resolution and noise? Do any artifacts appear?</li>
       <li>Set random sampling to 1.0 and then 0.8. Is the appearance less disruptive?</li>
     </ul>
     <p><b>Questions</b> about the magnitude and phase images:</p>
@@ -71,15 +74,15 @@
     <h2>Which scan is which?</h2>
     <p>Can you use the images to work out which scan is which? The five scans are:</p>
     <ul>
-      <li>Spin echo with inversion prep: TR = 9000&nbsp;ms, TE = 81&nbsp;ms</li>
-      <li>Spin echo: TR = 6190&nbsp;ms, TE = 113&nbsp;ms</li>
-      <li>Spoiled gradient echo: TR = 250&nbsp;ms, TE = 3.4&nbsp;ms, flip angle = 70&deg;</li>
-      <li>Spoiled gradient echo after contrast: TR = 250&nbsp;ms, TE = 2.64&nbsp;ms, flip angle = 70&deg;</li>
-      <li>Spin echo: TR = 419&nbsp;ms, TE = 9.4&nbsp;ms</li>
+      <li>Spin echo with inversion prep: \(\mathrm{TR}\) = 9000&nbsp;ms, \(\mathrm{TE}\) = 81&nbsp;ms</li>
+      <li>Spin echo: \(\mathrm{TR}\) = 6190&nbsp;ms, \(\mathrm{TE}\) = 113&nbsp;ms</li>
+      <li>Spoiled gradient echo: \(\mathrm{TR}\) = 250&nbsp;ms, \(\mathrm{TE}\) = 3.4&nbsp;ms, flip angle = 70&deg;</li>
+      <li>Spoiled gradient echo after contrast: \(\mathrm{TR}\) = 250&nbsp;ms, \(\mathrm{TE}\) = 2.64&nbsp;ms, flip angle = 70&deg;</li>
+      <li>Spin echo: \(\mathrm{TR}\) = 419&nbsp;ms, \(\mathrm{TE}\) = 9.4&nbsp;ms</li>
     </ul>
     <p>It may be useful to know some of the relaxation values in the brain:</p>
     <table class="small">
-      <tr><th>Tissue</th><th>T1 [ms]</th><th>T2 [ms]</th></tr>
+      <tr><th>Tissue</th><th>\(T_1\) [ms]</th><th>\(T_2\) [ms]</th></tr>
       <tr><td>White matter (the inner tissue of the brain)</td><td>1000</td><td>70</td></tr>
       <tr><td>Gray matter (the thinner cortical tissue surrounding white matter)</td><td>1800</td><td>100</td></tr>
       <tr><td>Cerebrospinal fluid (water-like fluid around the brain and in two large central cavities)</td><td>4000</td><td>800</td></tr>
@@ -110,10 +113,10 @@ async function start() {
 
   c1.scan   = addSelect('c1', { label: 'Scan', options: D.scans.map((s, i) => [i, `Scan ${i}`]), value: 0 }, sample_and_plot);
   c1.accY   = addSlider('c1', { label: 'Stride in y', min: 1, max: 4, step: 1, value: 1 }, sample_and_plot);
-  c1.kmaxX  = addSlider('c1', { label: 'k<sub>max</sub> x (fraction)', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
-  c1.kmaxY  = addSlider('c1', { label: 'k<sub>max</sub> y (fraction)', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
+  c1.kmaxX  = addSlider('c1', { label: '\\(k_\\text{max}\\) x (fraction)', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
+  c1.kmaxY  = addSlider('c1', { label: '\\(k_\\text{max}\\) y (fraction)', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
   c1.rand   = addSlider('c1', { label: 'Random sampling fraction', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
-  c1.window = addSlider('c1', { label: 'Window amount &sigma;', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
+  c1.window = addSlider('c1', { label: 'Window amount \\(\\sigma\\)', min: 0.1, max: 1, step: 0.05, value: 1 }, sample_and_plot);
 
   addButton('c2', 'Reveal the answers', () => {
     $('answers').textContent = D.scans.map((s, i) =>

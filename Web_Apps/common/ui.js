@@ -5,6 +5,18 @@
 
 function $(id) { return typeof id === 'string' ? document.getElementById(id) : id; }
 
+// ---------------- Equations (KaTeX) ----------------
+// Pages write math in LaTeX: \( ... \) inline and $$ ... $$ on its own line. KaTeX (loaded from a CDN in each
+// page's <head>) typesets it. renderMath() runs once when KaTeX has loaded, and again for each new control, because
+// some pages create their controls later (after a data file loads). Without KaTeX the LaTeX text stays as it is.
+const MATH_OPTIONS = {
+  delimiters: [{ left: '$$', right: '$$', display: true }, { left: '\\(', right: '\\)', display: false }],
+  throwOnError: false,
+};
+function renderMath(el = document.body) {
+  if (window.renderMathInElement) renderMathInElement($(el), MATH_OPTIONS);
+}
+
 // Run fn at most once per animation frame (keeps slider dragging smooth).
 function onFrame(fn) {
   let pending = false;
@@ -23,6 +35,7 @@ function addSlider(parent, opts, onChange) {
   div.innerHTML = `<label><span>${opts.label}</span><span class="val"></span></label>
                    <input type="range" min="${opts.min}" max="${opts.max}" step="${opts.step}" value="${opts.value}">`;
   $(parent).appendChild(div);
+  renderMath(div);
   const input = div.querySelector('input');
   const val = div.querySelector('.val');
   const decimals = (String(opts.step).split('.')[1] || '').length;
@@ -39,6 +52,7 @@ function addToggle(parent, opts, onChange) {
   div.className = 'ctrl toggle';
   div.innerHTML = `<label><input type="checkbox" ${opts.value ? 'checked' : ''}> ${opts.label}</label>`;
   $(parent).appendChild(div);
+  renderMath(div);
   const input = div.querySelector('input');
   if (onChange) input.addEventListener('change', onChange);
   return input;
@@ -51,6 +65,7 @@ function addSelect(parent, opts, onChange) {
   const options = opts.options.map(([v, t]) => `<option value="${v}" ${v == opts.value ? 'selected' : ''}>${t}</option>`);
   div.innerHTML = `<label>${opts.label}</label><select>${options.join('')}</select>`;
   $(parent).appendChild(div);
+  renderMath(div);
   const select = div.querySelector('select');
   if (onChange) select.addEventListener('change', onChange);
   return select;

@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="common/style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
   <script src="common/mri.js"></script>
 </head>
 <body>
@@ -19,21 +22,21 @@
     The examples are highly simplified and don't represent actual MRI hardware designs.</p>
   <p><b>Objectives</b></p>
   <ul>
-    <li>Understand the basic principles of how B<sub>0</sub> and gradient fields are created with loops of wire</li>
+    <li>Understand the basic principles of how \(B_0\) and gradient fields are created with loops of wire</li>
     <li>See how the coil geometry changes the uniformity of the field</li>
   </ul>
   <p><b>Biot&ndash;Savart.</b> Given a loop of wire carrying current I, the Biot&ndash;Savart law gives the
     magnetic field it produces. The wire is broken into short straight pieces d<b>l</b>, and the field at
     position <b>r</b> is the sum over pieces:</p>
-  <p class="eq"><b>B</b>(<b>r</b>) = &mu;<sub>0</sub>I/4&pi; &sum; d<b>l</b> &times; (<b>r</b> &minus; <b>r</b>') / |<b>r</b> &minus; <b>r</b>'|<sup>3</sup></p>
-  <p>Biot&ndash;Savart assumes static fields, which is a reasonable approximation for B<sub>0</sub> and gradients.
+  <p class="eq">$$\mathbf{B}(\mathbf{r}) = \frac{\mu_0 I}{4\pi} \sum \frac{d\mathbf{l} \times (\mathbf{r} - \mathbf{r}')}{|\mathbf{r} - \mathbf{r}'|^3}$$</p>
+  <p>Biot&ndash;Savart assumes static fields, which is a reasonable approximation for \(B_0\) and gradients.
     At high (RF) frequencies it breaks down and wave propagation has to be considered. The field is computed on the
-    y = 0 plane (the blue plane in the 3D view). The plots show the coils, B<sub>z</sub> with field lines,
-    and B<sub>z</sub> along the two center lines. Updates happen when you release a slider.</p>
+    y = 0 plane (the blue plane in the 3D view). The plots show the coils, \(B_z\) with field lines,
+    and \(B_z\) along the two center lines. Updates happen when you release a slider.</p>
 
   <section class="demo">
-    <h2>1. Creating B<sub>0</sub> and G<sub>z</sub> with loops of wire</h2>
-    <p>To create B<sub>0</sub> and G<sub>z</sub> fields we use circular loops of wire along the bore (the leads
+    <h2>1. Creating \(B_0\) and \(G_z\) with loops of wire</h2>
+    <p>To create \(B_0\) and \(G_z\) fields we use circular loops of wire along the bore (the leads
       to the coils are ignored). The parameters are:</p>
     <ul>
       <li><b>Loops</b>: the number of loops along z</li>
@@ -41,7 +44,7 @@
       <li><b>Coverage</b>: the length along z covered by the loops</li>
       <li><b>Current</b> at the first and last loop: the current changes linearly in between</li>
     </ul>
-    <p><b>Things to try:</b> How many loops and how much coverage make B<sub>0</sub> uniform over the center?
+    <p><b>Things to try:</b> How many loops and how much coverage make \(B_0\) uniform over the center?
       Set the first and last currents to opposite signs (e.g. &minus;100 and 100). What field do you get?</p>
     <div class="row">
       <div class="controls" id="c1"></div>
@@ -55,8 +58,8 @@
   </section>
 
   <section class="demo">
-    <h2>2. Creating a G<sub>x</sub> gradient</h2>
-    <p>To create a G<sub>x</sub> gradient field we use a set of 4 <b>saddle coils</b>: loops of wire on the
+    <h2>2. Creating a \(G_x\) gradient</h2>
+    <p>To create a \(G_x\) gradient field we use a set of 4 <b>saddle coils</b>: loops of wire on the
       surface of the cylinder, all driven together. The parameters are:</p>
     <ul>
       <li><b>Coverage</b>: the length of each coil in z</li>
@@ -64,7 +67,7 @@
       <li><b>Bore radius</b>: the radius of the cylinder</li>
       <li><b>Currents</b> in the 4 loops</li>
     </ul>
-    <p><b>Things to try:</b> Change the gap. Can you make B<sub>z</sub> change more linearly with x? Flip the sign of
+    <p><b>Things to try:</b> Change the gap. Can you make \(B_z\) change more linearly with x? Flip the sign of
       some of the currents. What kind of field do you create?</p>
     <div class="row">
       <div class="controls" id="c2"></div>
@@ -92,17 +95,18 @@ function get_B(filaments, xs, zs) {
   for (const f of filaments) {
     const c = mu0 * f.I / (4 * Math.PI);
     for (let i = 0; i < f.x.length - 1; i++) {
-      // the wire element dl from point i to point i+1
+      // the wire element dl from point i to point i+1, located at its midpoint
       const dlx = f.x[i + 1] - f.x[i], dly = f.y[i + 1] - f.y[i], dlz = f.z[i + 1] - f.z[i];
+      const mx = 0.5 * (f.x[i] + f.x[i + 1]), my = 0.5 * (f.y[i] + f.y[i + 1]), mz = 0.5 * (f.z[i] + f.z[i + 1]);
       for (let a = 0; a < nx; a++) {
-        const rx = xs[a] - f.x[i], ry = -f.y[i];   // field point is at y = 0
+        const rx = xs[a] - mx, ry = -my;           // r from the element to the field point (at y = 0)
         for (let b = 0; b < nz; b++) {
-          const rz = zs[b] - f.z[i];
+          const rz = zs[b] - mz;
           const r2 = rx * rx + ry * ry + rz * rz;
-          const r3 = r2 * Math.sqrt(r2) + 1e-30;
+          const k = c / (r2 * Math.sqrt(r2) + 1e-30);
           // dl x r  (only the x and z components are needed)
-          Bx[a * nz + b] += c * (dly * rz - dlz * ry) / r3;
-          Bz[a * nz + b] += c * (dlx * ry - dly * rx) / r3;
+          Bx[a * nz + b] += k * (dly * rz - dlz * ry);
+          Bz[a * nz + b] += k * (dlx * ry - dly * rx);
         }
       }
     }
@@ -131,7 +135,8 @@ function streamlines(U, V, xs, ys) {
   }
   const inside = (x, y) => x >= xs[0] && x <= xs[nx - 1] && y >= ys[0] && y <= ys[ny - 1];
 
-  const lx = [], ly = [], size = [];
+  const lx = [], ly = [];                          // the lines, separated by nulls
+  const ax = [], ay = [], angle = [];              // one arrow head per line
   const h = 0.4 * dx;                              // step length
   for (let sj = 0; sj < 15; sj++) {
     for (let si = 0; si < 15; si++) {
@@ -158,14 +163,20 @@ function streamlines(U, V, xs, ys) {
         mine.forEach(c => { used[c] = 1; });
       }
       if (pts.length < 5) continue;
-      // Draw an arrow head in the middle of each line
-      pts.forEach(([x, y], k) => { lx.push(x); ly.push(y); size.push(k === Math.floor(pts.length / 2) ? 9 : 0); });
-      lx.push(null); ly.push(null); size.push(0);
+      pts.forEach(([x, y]) => { lx.push(x); ly.push(y); });
+      lx.push(null); ly.push(null);
+      // An arrow head in the middle of the line, turned along the line (degrees clockwise from up)
+      const m = Math.floor(pts.length / 2);
+      ax.push(pts[m][0]); ay.push(pts[m][1]);
+      angle.push(Math.atan2(pts[m + 1][0] - pts[m - 1][0], pts[m + 1][1] - pts[m - 1][1]) * 180 / Math.PI);
     }
   }
-  return { type: 'scatter', mode: 'lines+markers', x: lx, y: ly, name: 'field lines', showlegend: false,
-           line: { color: 'white', width: 1 }, marker: { symbol: 'arrow', angleref: 'previous', size, color: 'white' },
-           hoverinfo: 'skip' };
+  // Lines and arrows are separate traces: markers on every line point would make Plotly draw thousands of SVG nodes.
+  return [
+    { type: 'scatter', mode: 'lines', x: lx, y: ly, showlegend: false, line: { color: 'white', width: 1 }, hoverinfo: 'skip' },
+    { type: 'scatter', mode: 'markers', x: ax, y: ay, showlegend: false, hoverinfo: 'skip',
+      marker: { symbol: 'arrow', size: 9, angle, color: 'white' } },
+  ];
 }
 
 // ---------------------------------------------------------------
@@ -195,7 +206,7 @@ function show_field(prefix, filaments) {
   plot(prefix + 'map', [
     { type: 'heatmap', x: Array.from(zs), y: Array.from(xs), z: to2D(Bz_mT, nz, nx), colorscale: 'Viridis',
       zmin: allPositive ? 0 : -lim, zmax: lim, colorbar: { title: 'B<sub>z</sub> [mT]' } },
-    streamlines(B.Bz, B.Bx, zs, xs),
+    ...streamlines(B.Bz, B.Bx, zs, xs),
   ], { title: 'B<sub>z</sub> and field lines (y = 0)', xaxis: { title: 'Z [m]', range: [-0.5, 0.5] },
        yaxis: { title: 'X [m]', range: [-0.5, 0.5], scaleanchor: 'x' } });
 
@@ -240,6 +251,21 @@ function loops_coil() {
   show_field('p1', filaments);
 }
 
+// Resample a wire path to n points evenly spaced along its length (linear interpolation)
+function resample_path(f, n) {
+  const s = [0];                                   // distance along the wire at each point
+  for (let i = 1; i < f.x.length; i++) s.push(s[i - 1] + Math.hypot(f.x[i] - f.x[i - 1], f.y[i] - f.y[i - 1], f.z[i] - f.z[i - 1]));
+  const out = { x: [], y: [], z: [], I: f.I };
+  let j = 0;
+  for (let k = 0; k < n; k++) {
+    const target = s[s.length - 1] * k / (n - 1);
+    while (j < s.length - 2 && s[j + 1] < target) j++;
+    const w = (target - s[j]) / (s[j + 1] - s[j] || 1);
+    for (const q of ['x', 'y', 'z']) out[q].push(f[q][j] + w * (f[q][j + 1] - f[q][j]));
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------
 // 2. Saddle coils (Gx)
 // ---------------------------------------------------------------
@@ -258,21 +284,24 @@ function saddle_coil() {
   const filaments = [];
   for (let n = 0; n < 4; n++) {
     // A rounded rectangle (superellipse, N = 4) wrapped onto the cylinder.
-    // The notebook uses 10000 points; 400 gives the same field on this grid and is much faster.
-    const theta = linspace(0, 2 * Math.PI, 400), N = 4;
+    const theta = linspace(0, 2 * Math.PI, 4000), N = 4;
     const f = { x: [], y: [], z: [], I: +c2.I[n].value };
     for (const t of theta) {
       const z = cov * Math.pow(Math.abs(Math.cos(t)), 2 / N) * Math.sign(Math.cos(t)) + zc[n];
       const y = 0.99 * R * Math.pow(Math.abs(Math.sin(t)), 2 / N) * Math.sign(Math.sin(t));
       f.x.push(side[n] * Math.sqrt(R * R - y * y)); f.y.push(y); f.z.push(z);
     }
-    filaments.push(f);
+    // Equal steps in theta bunch the points at the corners and leave long straight pieces on the sides.
+    // The notebook uses 10000 points; 200 points evenly spaced along the wire give the same field
+    // (within 0.1% in the middle of the bore) and are much faster.
+    filaments.push(resample_path(f, 200));
   }
   show_field('p2', filaments);
 }
 
 loops_coil();
-saddle_coil();
+// Let the browser draw section 1 before computing section 2
+requestAnimationFrame(() => setTimeout(saddle_coil, 0));
 </script>
 </body>
 </html>

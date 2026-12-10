@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="common/style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
   <script src="common/mri.js"></script>
 </head>
 <body>
@@ -22,17 +25,17 @@
     <h2>1. Sinc pulses</h2>
     <p>Not all pulses in MRI are sinc pulses, but the ones here are. A pulse has several parameters:</p>
     <ul>
-      <li><b>TBW</b> [unitless]: the time bandwidth product, which is effectively how many sinc lobes we include.
+      <li>\(\mathbf{TBW}\) [unitless]: the time bandwidth product, which is effectively how many sinc lobes we include.
         More lobes give a sharper slice profile.</li>
-      <li><b>T</b> [s]: the duration of the RF pulse. It sets the bandwidth <b>BW</b> = TBW / T [Hz].</li>
+      <li>\(\boldsymbol{T}\) [s]: the duration of the RF pulse. It sets the bandwidth \(\mathrm{BW} = \mathrm{TBW}/T\) [Hz].</li>
       <li><b>Window</b>: a Hamming window that tapers the truncated sinc to reduce ripples in the profile.</li>
       <li><b>Flip</b>: the flip angle for on-resonance spins.</li>
     </ul>
     <p>Here there is no gradient. The amplitude is scaled to keep the flip angle constant for on-resonance spins.
-      Try these changes, and first think about what each does to the peak B<sub>1</sub>, which systems often limit:</p>
+      Try these changes, and first think about what each does to the peak \(B_1\), which systems often limit:</p>
     <ul>
       <li>Change the flip angle</li>
-      <li>Change the TBW and T</li>
+      <li>Change the \(\mathrm{TBW}\) and \(T\)</li>
       <li>Sweep the frequency. Does the flip angle change? Where does it drop off?</li>
     </ul>
     <div class="row">
@@ -46,19 +49,19 @@
 
   <section class="demo">
     <h2>2. Adding a slice select gradient</h2>
-    <p>Now we add a slice select gradient G<sub>sel</sub>, so spins at position z have a frequency offset
-      &gamma;&#773; G<sub>sel</sub> z. Here the pulse duration scales with TBW as T = TBW &times; 0.25&nbsp;ms, so the
+    <p>Now we add a slice select gradient \(G_\text{sel}\), so spins at position \(z\) have a frequency offset
+      \(\bar{\gamma}\, G_\text{sel}\, z\). Here the pulse duration scales with \(\mathrm{TBW}\) as \(T = \mathrm{TBW} \times 0.25\) ms, so the
       bandwidth of the pulse is fixed at</p>
-    <p class="eq">BW = TBW / T = 4000 Hz,&nbsp;&nbsp;&nbsp; slice thickness &asymp; BW / (&gamma;&#773; G<sub>sel</sub>)</p>
+    <p class="eq">$$\mathrm{BW} = \frac{\mathrm{TBW}}{T} = 4000\ \text{Hz}, \qquad \text{slice thickness} \approx \frac{\mathrm{BW}}{\bar{\gamma}\, G_\text{sel}}$$</p>
     <p>This makes many of the effects easier to see. The plots show the gradient, the RF, and the magnetization at
       the end of the pulse as a function of position (501 positions are simulated).</p>
     <p><b>Things to try:</b></p>
     <ul>
-      <li>Turn off the rephaser. What happens to M<sub>x</sub> and M<sub>y</sub> across the slice? What happens to their sum?</li>
-      <li>Change G<sub>sel</sub>. How does the slice thickness change? Check it against the equation above.</li>
+      <li>Turn off the rephaser. What happens to \(M_x\) and \(M_y\) across the slice? What happens to their sum?</li>
+      <li>Change \(G_\text{sel}\). How does the slice thickness change? Check it against the equation above.</li>
       <li>Change the RF frequency. Where does the slice move?</li>
       <li>Increase the flip angle to 90&deg;. Is the slice profile still the Fourier transform of the pulse?</li>
-      <li>Change the TBW and turn the window on and off. Look at the edges of the slice.</li>
+      <li>Change the \(\mathrm{TBW}\) and turn the window on and off. Look at the edges of the slice.</li>
     </ul>
     <div class="row">
       <div class="controls" id="c2"></div>
@@ -111,8 +114,8 @@ function simulate_rf(rf, Bz) {
 // 1. Sinc pulse without gradients
 // ---------------------------------------------------------------
 const c1 = {};
-c1.TBW    = addSlider('c1', { label: 'TBW', min: 1, max: 12, step: 1, value: 2 }, plot_rf);
-c1.T      = addSlider('c1', { label: 'T [ms]', min: 0.5, max: 10, step: 0.5, value: 2 }, plot_rf);
+c1.TBW    = addSlider('c1', { label: '\\(\\mathrm{TBW}\\)', min: 1, max: 12, step: 1, value: 2 }, plot_rf);
+c1.T      = addSlider('c1', { label: '\\(T\\) [ms]', min: 0.5, max: 10, step: 0.5, value: 2 }, plot_rf);
 c1.flip   = addSlider('c1', { label: 'Flip [deg]', min: 1, max: 90, step: 1, value: 20 }, plot_rf);
 c1.freq   = addSlider('c1', { label: 'RF freq [Hz]', min: -2000, max: 2000, step: 100, value: 0 }, plot_rf);
 c1.window = addToggle('c1', { label: 'Hamming window', value: true }, plot_rf);
@@ -131,10 +134,10 @@ function plot_rf() {
 // 2. Sinc pulse with a slice select gradient
 // ---------------------------------------------------------------
 const c2 = {};
-c2.TBW     = addSlider('c2', { label: 'TBW', min: 1, max: 12, step: 1, value: 6 }, plot_rf_g);
+c2.TBW     = addSlider('c2', { label: '\\(\\mathrm{TBW}\\)', min: 1, max: 12, step: 1, value: 6 }, plot_rf_g);
 c2.flip    = addSlider('c2', { label: 'Flip [deg]', min: 1, max: 90, step: 1, value: 10 }, plot_rf_g);
 c2.freq    = addSlider('c2', { label: 'RF freq [Hz]', min: -5000, max: 5000, step: 100, value: 0 }, plot_rf_g);
-c2.Gsel    = addSlider('c2', { label: 'G<sub>sel</sub> [mT/m]', min: 3, max: 20, step: 1, value: 10 }, plot_rf_g);
+c2.Gsel    = addSlider('c2', { label: '\\(G_\\text{sel}\\) [mT/m]', min: 3, max: 20, step: 1, value: 10 }, plot_rf_g);
 c2.window  = addToggle('c2', { label: 'Hamming window', value: true }, plot_rf_g);
 c2.rephase = addToggle('c2', { label: 'Rephasing gradient', value: true }, plot_rf_g);
 

@@ -7,6 +7,9 @@
   <link rel="stylesheet" href="common/style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
   <script src="common/mri.js"></script>
 </head>
 <body>
@@ -16,28 +19,29 @@
 </header>
 <main>
   <p>This page explores two ways to solve the Bloch equations</p>
-  <p class="eq">dM/dt = &gamma; M &times; B</p>
-  <p>where &gamma; is the gyromagnetic ratio, M is the magnetization and B is the magnetic field.
+  <p class="eq">$$\frac{d\mathbf{M}}{dt} = \gamma\, \mathbf{M} \times \mathbf{B}$$</p>
+  <p>where \(\gamma\) is the gyromagnetic ratio, \(\mathbf{M}\) is the magnetization and \(\mathbf{B}\) is the magnetic field.
     Everything is solved in the <b>rotating frame</b>, where the coordinate system rotates at the Larmor
-    frequency. Only the RF field (B<sub>1</sub>) and any difference from the Larmor frequency remain.</p>
+    frequency. Only the RF field (\(B_1\)) and any difference from the Larmor frequency remain.</p>
 
   <section class="demo">
     <h2>1. Standard (Runge-Kutta) solver: an excitation experiment</h2>
     <p>With relaxation the Bloch equations in matrix form are</p>
-<pre class="eq">
-d  [Mx]   [ -1/T2    &gamma;Bz   -&gamma;By ] [Mx]   [  0   ]
--- [My] = [ -&gamma;Bz    -1/T2    &gamma;Bx ] [My] + [  0   ]
-dt [Mz]   [  &gamma;By    -&gamma;Bx   -1/T1 ] [Mz]   [ 1/T1 ]
-</pre>
+    <div class="eq">$$
+\frac{d}{dt}\begin{bmatrix} M_x \\ M_y \\ M_z \end{bmatrix} =
+\begin{bmatrix} -1/T_2 & \gamma B_z & -\gamma B_y \\ -\gamma B_z & -1/T_2 & \gamma B_x \\ \gamma B_y & -\gamma B_x & -1/T_1 \end{bmatrix}
+\begin{bmatrix} M_x \\ M_y \\ M_z \end{bmatrix} +
+\begin{bmatrix} 0 \\ 0 \\ 1/T_1 \end{bmatrix}
+$$</div>
     <p>These are integrated with a 4th order Runge-Kutta method (<code>blochRK4</code> in
       <code>common/mri.js</code>). A single RF pulse rotates the magnetization by the flip angle
-      &alpha; = &int; &gamma;B<sub>1</sub>(t) dt, then the magnetization relaxes.</p>
+      \(\alpha = \int \gamma B_1(t)\, dt\), then the magnetization relaxes.</p>
     <p><b>Things to try:</b></p>
     <ul>
-      <li>Change T2 (typical range 1&nbsp;ms to 1&nbsp;s). Does the behavior match what you expect?</li>
+      <li>Change \(T_2\) (typical range 1&nbsp;ms to 1&nbsp;s). Does the behavior match what you expect?</li>
       <li>Change the frequency offset. Why might the Larmor frequency and the RF frequency be slightly different?</li>
-      <li>Change T1 (typical range 100&nbsp;ms to 5&nbsp;s). Over 30&nbsp;ms, how much does M<sub>z</sub> recover?
-        Increase the simulation time: how long does it take M<sub>z</sub> to fully recover?</li>
+      <li>Change \(T_1\) (typical range 100&nbsp;ms to 5&nbsp;s). Over 30&nbsp;ms, how much does \(M_z\) recover?
+        Increase the simulation time: how long does it take \(M_z\) to fully recover?</li>
       <li>Make the pulse short and use a large frequency offset. Is the flip angle still correct?</li>
     </ul>
     <div class="row">
@@ -51,15 +55,21 @@ dt [Mz]   [  &gamma;By    -&gamma;Bx   -1/T1 ] [Mz]   [ 1/T1 ]
 
   <section class="demo">
     <h2>2. Nutation solver: 90&deg; &ndash; delay &ndash; 180&deg;</h2>
-    <p>Nutation solvers break the experiment into <b>events</b>: instant RF rotations followed by periods
-      of free relaxation that have exact analytical solutions. This is much faster than integrating the
-      differential equations. Each event is an RF rotation about an axis at angle "phase" from x
-      (M &rarr; R<sub>z</sub><sup>-1</sup> R<sub>x</sub> R<sub>z</sub> M), followed by</p>
-    <p class="eq">M<sub>xy</sub>(t) = M<sub>xy</sub>(0) e<sup>i2&pi;&Delta;f t</sup> e<sup>-t/T2</sup>,
-      &nbsp;&nbsp; M<sub>z</sub>(t) = 1 + (M<sub>z</sub>(0) - 1) e<sup>-t/T1</sup></p>
-    <p>The top strip shows the RF events in the event list: each pulse is instant, drawn with a height equal to its
+    <p>Nutation solvers break the experiment into a list of <b>events</b>. Each event has an exact analytical
+      solution, so this is much faster than integrating the differential equations. There are two kinds of event:</p>
+    <ul>
+      <li><b>Excitation</b> (<code>{ flip, phase }</code>): an instant RF rotation by the flip angle \(\alpha\) about
+        an axis at angle \(\phi\) (the phase) from x:
+        $$\mathbf{M} \rightarrow R_z^{-1}(\phi)\, R_x(\alpha)\, R_z(\phi)\, \mathbf{M}$$</li>
+      <li><b>Relaxation</b> (<code>{ time }</code>): free precession at the frequency offset \(\Delta f\) and
+        relaxation for a time \(t\):
+        $$M_{xy}(t) = M_{xy}(0)\, e^{i 2\pi \Delta f\, t}\, e^{-t/T_2}, \qquad M_z(t) = M_0 + \left(M_z(0) - M_0\right) e^{-t/T_1}$$</li>
+    </ul>
+    <p>This experiment is the event list: a first excitation, relaxation for the delay, a second excitation, and
+      relaxation for the recovery. The simulation assumes \(M_0 = 1\).</p>
+    <p>The top strip shows the excitation events in the event list: each pulse is instant, drawn with a height equal to its
       flip angle. The dotted lines mark the same times on the magnetization plot.</p>
-    <p><b>Things to try:</b> change the flip angles, the delays, and T1 and T2. What happens to M<sub>z</sub>
+    <p><b>Things to try:</b> change the flip angles, the delays, and \(T_1\) and \(T_2\). What happens to \(M_z\)
       just after the second pulse?</p>
     <div class="row">
       <div class="controls" id="c2"></div>
@@ -78,8 +88,8 @@ c1.Trf   = addSlider('c1', { label: 'RF duration [ms]', min: 0.2, max: 5, step: 
 c1.phase = addSlider('c1', { label: 'Excite phase [deg]', min: 0, max: 360, step: 1, value: 0 }, excitation);
 c1.shape = addSelect('c1', { label: 'Pulse shape', options: [['gauss', 'Gaussian'], ['rect', 'Rectangle']], value: 'gauss' }, excitation);
 c1.freq  = addSlider('c1', { label: 'Frequency offset [Hz]', min: -1000, max: 1000, step: 10, value: 100 }, excitation);
-c1.T1    = addSlider('c1', { label: 'T1 [s]', min: 0.1, max: 5, step: 0.1, value: 2 }, excitation);
-c1.T2    = addSlider('c1', { label: 'T2 [ms]', min: 1, max: 1000, step: 1, value: 20 }, excitation);
+c1.T1    = addSlider('c1', { label: '\\(T_1\\) [s]', min: 0.1, max: 5, step: 0.1, value: 2 }, excitation);
+c1.T2    = addSlider('c1', { label: '\\(T_2\\) [ms]', min: 1, max: 1000, step: 1, value: 20 }, excitation);
 c1.Tmax  = addSlider('c1', { label: 'Simulation time [ms]', min: 10, max: 1000, step: 10, value: 30 }, excitation);
 
 function excitation() {
@@ -140,8 +150,8 @@ c2.flip2  = addSlider('c2', { label: 'Second flip [deg]', min: 0, max: 180, step
 c2.phase2 = addSlider('c2', { label: 'Second pulse phase [deg]', min: 0, max: 360, step: 1, value: 90 }, nutation);
 c2.delay  = addSlider('c2', { label: 'Delay between pulses [ms]', min: 1, max: 1000, step: 1, value: 100 }, nutation);
 c2.after  = addSlider('c2', { label: 'Recovery after 2nd pulse [ms]', min: 1, max: 3000, step: 1, value: 500 }, nutation);
-c2.T1     = addSlider('c2', { label: 'T1 [s]', min: 0.1, max: 5, step: 0.1, value: 1 }, nutation);
-c2.T2     = addSlider('c2', { label: 'T2 [s]', min: 0.01, max: 2, step: 0.01, value: 1 }, nutation);
+c2.T1     = addSlider('c2', { label: '\\(T_1\\) [s]', min: 0.1, max: 5, step: 0.1, value: 1 }, nutation);
+c2.T2     = addSlider('c2', { label: '\\(T_2\\) [s]', min: 0.01, max: 2, step: 0.01, value: 1 }, nutation);
 c2.freq   = addSlider('c2', { label: 'Frequency offset [Hz]', min: -20, max: 20, step: 0.1, value: 3 }, nutation);
 
 function nutation() {

@@ -9,6 +9,9 @@
   <!-- TensorFlow.js: neural network training in the browser (uses the GPU through WebGL when it can) -->
   <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
   <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
   <script src="common/mri.js"></script>
 </head>
 <body>
@@ -33,31 +36,31 @@
     <p>In MRI the encoding operator is a Fourier transform of the image multiplied by a sensitivity map. The
       sensitivity map is a smooth complex function that describes how each RF receiver (antenna) detects the signal.
       In matrix form:</p>
-    <p class="eq">Ex = FSx = d + &epsilon;</p>
+    <p class="eq">$$Ex = FSx = d + \epsilon$$</p>
     <ul>
-      <li>E is the encoding operator (N<sub>m</sub> &times; N<sub>x</sub>N<sub>y</sub>)</li>
-      <li>F is the Fourier transform operator (N<sub>m</sub> &times; N<sub>x</sub>N<sub>y</sub>N<sub>c</sub>)</li>
-      <li>S is a stack of diagonal sensitivity matrices (N<sub>x</sub>N<sub>y</sub>N<sub>c</sub> &times; N<sub>x</sub>N<sub>y</sub>)</li>
-      <li>N<sub>m</sub> is the number of measurements, N<sub>x</sub>, N<sub>y</sub> the image size, and N<sub>c</sub> = 4 the number of coils</li>
+      <li>\(E\) is the encoding operator (\(N_m \times N_x N_y\))</li>
+      <li>\(F\) is the Fourier transform operator (\(N_m \times N_x N_y N_c\))</li>
+      <li>\(S\) is a stack of diagonal sensitivity matrices (\(N_x N_y N_c \times N_x N_y\))</li>
+      <li>\(N_m\) is the number of measurements, \(N_x, N_y\) the image size, and \(N_c = 4\) the number of coils</li>
     </ul>
     <p>We never store these matrices: they are applied as operations. Here the Fourier transform is written as a
-      multiplication by a 64&times;64 DFT matrix along each axis, which the training code can differentiate.</p>
+      multiplication by a \(64 \times 64\) DFT matrix along each axis, which the training code can differentiate.</p>
   </section>
 
   <section class="demo">
     <h2>The data and the network</h2>
-    <p><b>Data.</b> Each training example is a 64&times;64 image of 1 to 10 random circles with a random linear phase.
+    <p><b>Data.</b> Each training example is a \(64 \times 64\) image of 1 to 10 random circles with a random linear phase.
       k-space is generated with the encoding operator plus a little noise. A fixed sampling mask keeps a random half of
-      the k-space points plus a fully sampled 10&times;10 center (shown below). New random images are made for every
+      the k-space points plus a fully sampled \(10 \times 10\) center (shown below). New random images are made for every
       batch, so the network never sees the same example twice.</p>
-    <p><b>Unrolled network.</b> The reconstruction starts from the zero-filled image E<sup>H</sup>Md (M is the mask)
+    <p><b>Unrolled network.</b> The reconstruction starts from the zero-filled image \(E^H M d\) (\(M\) is the mask)
       and repeats a fixed number of iterations of a gradient step plus a learned regularizer:</p>
-    <p class="eq">x<sub>i+1</sub> = x<sub>i</sub> &minus; s<sub>i</sub> E<sup>H</sup>M(Ex<sub>i</sub> &minus; d) + R<sub>i</sub>(x<sub>i</sub>)</p>
-    <p>Each iteration has its own step size s<sub>i</sub> and regularizer R<sub>i</sub>, both learned. A regularizer
-      (the "VarNet" block) has 9 channels. Each channel convolves the image with a learned 5&times;5 complex kernel
+    <p class="eq">$$x_{i+1} = x_i - s_i\, E^H M (E x_i - d) + R_i(x_i)$$</p>
+    <p>Each iteration has its own step size \(s_i\) and regularizer \(R_i\), both learned. A regularizer
+      (the "VarNet" block) has 9 channels. Each channel convolves the image with a learned \(5 \times 5\) complex kernel
       (normalized to zero mean), applies a learned activation function, and convolves back with a second kernel. The
-      activation is a sum of Gaussian radial basis functions, &phi;(z) = &sum;<sub>k</sub> c<sub>k</sub>
-      exp(&minus;(a<sub>k</sub>z + b<sub>k</sub>)<sup>2</sup>), applied to the real and imaginary parts. The channel
+      activation is a sum of Gaussian radial basis functions, \(\phi(z) = \sum_k c_k
+      \exp\left(-(a_k z + b_k)^2\right)\), applied to the real and imaginary parts. The channel
       outputs are averaged.</p>
     <p><b>Training.</b> The loss is the mean absolute difference from the fully sampled reconstruction, minimized with
       the Adam optimizer. The validation loss is computed on a fixed batch the network is not trained on.</p>
@@ -290,7 +293,7 @@ let training = false, trainId = 0;
 const c1 = {};
 c1.iter = addSlider('c1', { label: 'Unrolled iterations', min: 1, max: 10, step: 1, value: 5 }, reset);
 c1.epochs = addSlider('c1', { label: 'Epochs to train', min: 1, max: 50, step: 1, value: 10 });
-c1.lr = addSlider('c1', { label: 'log<sub>10</sub>(learning rate)', min: -4, max: -1, step: 0.5, value: -3 }, reset);
+c1.lr = addSlider('c1', { label: '\\(\\log_{10}\\)(learning rate)', min: -4, max: -1, step: 0.5, value: -3 }, reset);
 addButton('c1', 'Train', train);
 addButton('c1', 'Stop', () => { trainId++; });
 addButton('c1', 'Reset network', reset);
