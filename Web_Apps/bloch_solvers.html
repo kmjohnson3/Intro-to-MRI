@@ -36,7 +36,8 @@ dt [Mz]   [  &gamma;By    -&gamma;Bx   -1/T1 ] [Mz]   [ 1/T1 ]
     <ul>
       <li>Change T2 (typical range 1&nbsp;ms to 1&nbsp;s). Does the behavior match what you expect?</li>
       <li>Change the frequency offset. Why might the Larmor frequency and the RF frequency be slightly different?</li>
-      <li>Change T1 (typical range 100&nbsp;ms to 5&nbsp;s). Over 30&nbsp;ms, how much does M<sub>z</sub> recover?</li>
+      <li>Change T1 (typical range 100&nbsp;ms to 5&nbsp;s). Over 30&nbsp;ms, how much does M<sub>z</sub> recover?
+        Increase the simulation time: how long does it take M<sub>z</sub> to fully recover?</li>
       <li>Make the pulse short and use a large frequency offset. Is the flip angle still correct?</li>
     </ul>
     <div class="row">
@@ -56,11 +57,13 @@ dt [Mz]   [  &gamma;By    -&gamma;Bx   -1/T1 ] [Mz]   [ 1/T1 ]
       (M &rarr; R<sub>z</sub><sup>-1</sup> R<sub>x</sub> R<sub>z</sub> M), followed by</p>
     <p class="eq">M<sub>xy</sub>(t) = M<sub>xy</sub>(0) e<sup>i2&pi;&Delta;f t</sup> e<sup>-t/T2</sup>,
       &nbsp;&nbsp; M<sub>z</sub>(t) = 1 + (M<sub>z</sub>(0) - 1) e<sup>-t/T1</sup></p>
+    <p>The top strip shows the RF events in the event list: each pulse is instant, drawn with a height equal to its
+      flip angle. The dotted lines mark the same times on the magnetization plot.</p>
     <p><b>Things to try:</b> change the flip angles, the delays, and T1 and T2. What happens to M<sub>z</sub>
       just after the second pulse?</p>
     <div class="row">
       <div class="controls" id="c2"></div>
-      <div class="plots"><div class="plot" id="p2"></div></div>
+      <div class="plots"><div class="plot tall" id="p2"></div></div>
     </div>
   </section>
 </main>
@@ -77,11 +80,12 @@ c1.shape = addSelect('c1', { label: 'Pulse shape', options: [['gauss', 'Gaussian
 c1.freq  = addSlider('c1', { label: 'Frequency offset [Hz]', min: -1000, max: 1000, step: 10, value: 100 }, excitation);
 c1.T1    = addSlider('c1', { label: 'T1 [s]', min: 0.1, max: 5, step: 0.1, value: 2 }, excitation);
 c1.T2    = addSlider('c1', { label: 'T2 [ms]', min: 1, max: 1000, step: 1, value: 20 }, excitation);
+c1.Tmax  = addSlider('c1', { label: 'Simulation time [ms]', min: 10, max: 1000, step: 10, value: 30 }, excitation);
 
 function excitation() {
   // Simulation settings
   const dt = 2e-6;                 // systems run at around 2 us resolution
-  const Tmax = 30e-3;              // total time to simulate
+  const Tmax = c1.Tmax.value * 1e-3; // total time to simulate
   const Trf = c1.Trf.value * 1e-3; // duration of the pulse
   const flip = +c1.flip.value, freq = +c1.freq.value;
   const excite_phase = c1.phase.value * Math.PI / 180;
@@ -111,9 +115,10 @@ function excitation() {
   const wz = new Float64Array(N).fill(2 * Math.PI * freq);
   const M = blochRK4(wx, wy, wz, dt, +c1.T1.value, c1.T2.value * 1e-3);
 
-  // Plot every 5th point (plenty for the screen)
+  // Plot about 6000 points (plenty for the screen), but every point during the RF pulse so its shape is drawn exactly
+  const stride = Math.max(1, Math.round(N / 6000));
   const t = [], bx = [], by = [], mx = [], my = [], mxy = [], mz = [];
-  for (let i = 0; i < N; i += 5) {
+  for (let i = 0; i < N; i += (time[i] >= 0 && time[i] < Trf) ? 1 : stride) {
     t.push(time[i] * 1e3);
     bx.push(Bx[i] * 1e6); by.push(By[i] * 1e6);
     mx.push(M.Mx[i]); my.push(M.My[i]); mz.push(M.Mz[i]);
@@ -156,9 +161,31 @@ function nutation() {
 
   const M = blochNutation(event_list, [0, 0, 1], +c2.T1.value, +c2.T2.value, +c2.freq.value);
   const mxy = M.Mx.map((x, i) => Math.hypot(x, M.My[i]));
+
+  // RF timing: walk the event list, adding up the time, and note when each RF pulse happens
+  const rf_x = [], rf_y = [], label_x = [], label_y = [], labels = [], marks = [];
+  let t = 0;
+  for (const e of event_list) {
+    if (e.flip) {
+      rf_x.push(t, t, null); rf_y.push(0, e.flip, null);   // a stem from 0 up to the flip angle
+      label_x.push(t); label_y.push(e.flip); labels.push(`${e.flip}&deg; (phase ${e.phase}&deg;)`);
+      marks.push({ type: 'line', xref: 'x', yref: 'y', x0: t, x1: t, y0: -1.05, y1: 1.05,
+                   line: { color: 'gray', width: 1, dash: 'dot' } });
+    }
+    t += e.time || 0;
+  }
+  const rf = { x: rf_x, y: rf_y, yaxis: 'y2', mode: 'lines', line: { color: 'black', width: 4 }, name: 'RF', showlegend: false };
+  const rf_labels = { x: label_x, y: label_y, yaxis: 'y2', mode: 'markers+text', text: labels, cliponaxis: false,
+                      textposition: label_x.map(x => x > 0.8 * t ? 'top left' : 'top right'),   // keep labels inside the plot
+                      marker: { color: 'black', size: 8 }, showlegend: false, hoverinfo: 'text' };
+
   plot('p2', [line(M.t, M.Mx, 'M<sub>x</sub>'), line(M.t, M.My, 'M<sub>y</sub>'),
-              line(M.t, mxy, '|M<sub>xy</sub>|', { line: { dash: 'dash' } }), line(M.t, M.Mz, 'M<sub>z</sub>')],
-       { xaxis: { title: 'Time [s]' }, yaxis: { title: 'M [a.u.]', range: [-1.05, 1.05] } });
+              line(M.t, mxy, '|M<sub>xy</sub>|', { line: { dash: 'dash' } }), line(M.t, M.Mz, 'M<sub>z</sub>'),
+              rf, rf_labels],
+       { xaxis: { title: 'Time [s]' },
+         yaxis: { title: 'M [a.u.]', range: [-1.05, 1.05], domain: [0, 0.72] },
+         yaxis2: { title: 'RF flip [deg]', range: [0, 270], domain: [0.78, 1], tickvals: [0, 90, 180] },
+         shapes: marks });
 }
 
 excitation();

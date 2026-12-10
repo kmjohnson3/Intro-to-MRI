@@ -70,13 +70,14 @@ Plain JavaScript (no frameworks, no modules) keeps every page working from `file
 
 - **Selective RF:** the sinc pulse spans TBW zero crossings (`-TBW/2..TBW/2`), so its bandwidth is TBW/T as the text
   says. The notebook used `-TBW..TBW`, which doubles the bandwidth.
+- **Spin echo:** the off-resonance frequencies are symmetric about zero (`-ΔB0/2..ΔB0/2`). The notebook used
+  `-ΔB0/2..ΔB0`. It simulates 200 spins instead of 101, and adds a B0 offset and the simulation time as sliders.
 - **Cartesian sampling:** the sliders set resolution and FOV in mm instead of k<sub>max</sub> and Δk<sub>y</sub> in 1/m.
   The Bessel term uses its exact limit at k = 0, and the noise is scaled to that total signal. Non-power-of-2 data
   is zero-padded in k-space before the FFT, which interpolates the image without changing the FOV.
 - **Basic images:** the noise is complex (real and imaginary parts) rather than real only.
 - **Field generation:** the field is computed only on the y = 0 plane, with fewer points per wire loop, which keeps
   it interactive.
-- Only a few of the many phase encode lines are drawn in the gradient plots.
 - **Constrained reconstruction:** the random sampling pattern is the same for every coil (the notebook draws a
   separate one per coil). Wavelets are Daubechies-4 with periodic boundaries, and the edge transform is a one-level
   undecimated Haar transform, both written out in the page instead of using PyWavelets. The default λ is 10⁻⁶

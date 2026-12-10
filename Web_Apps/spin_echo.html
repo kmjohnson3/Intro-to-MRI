@@ -16,43 +16,55 @@
 </header>
 <main>
   <p>This page explores the Bloch equation solutions for a spin echo sequence: a 90&deg;<sub>x</sub> excitation,
-    a 180&deg;<sub>y</sub> refocusing pulse at TE/2, and a spin echo at TE. This is repeated every TR.
+    a 180&deg;<sub>y</sub> refocusing pulse at TE/2, and a spin echo at TE. This is repeated every TR. A spoiler (dephasing) gradient at the end of each TR sets any
+    transverse magnetization left over to zero, so only M<sub>z</sub> carries over to the next excitation.
     The simulation uses the nutation (event based) solver.</p>
   <ul>
     <li><b>TR</b> sets the time between excitations, typically 0.5 to 10&nbsp;s</li>
     <li><b>TE</b> is the time from the excitation to the spin echo and determines how much T2 weighting is
       in the image, typically 20 to 200&nbsp;ms</li>
   </ul>
+  <p>Each section has a timing diagram for its current settings, showing the first TR to scale: the RF pulses
+    (B<sub>1</sub>) and the signal |M<sub>xy</sub>| from the simulation, with the spin echo at TE.</p>
 
   <section class="demo">
     <h2>1. Signal evolution for a single frequency</h2>
-    <p>Below is the signal evolution for a single frequency over two 90&ndash;180 pulse pairs. Change the
+    <p>Below is the signal evolution for a single frequency over a chain of 90&ndash;180 pulse pairs. Change the
       parameters and check that the signal changes as you expect. Pay attention to the magnetization at the end of
       the chain. Do you get a spin echo in this case?</p>
     <div class="row">
       <div class="controls" id="c1"></div>
-      <div class="plots"><div class="plot tall" id="p1"></div></div>
+      <div class="plots">
+        <div class="diagram" id="timing1"></div>
+        <div class="plot tall" id="p1"></div>
+      </div>
     </div>
   </section>
 
   <section class="demo">
     <h2>2. Signal evolution for multiple frequencies</h2>
-    <p>Here 101 spins (isochromats) with a spread of frequencies are simulated, which mimics the R2' effect of
-      field inhomogeneity. The faint lines are M<sub>x</sub> (blue) and M<sub>y</sub> (pink) for a few of the
-      frequencies, and the black line is the magnitude of their sum, which is the signal we measure. The plot shows
-      the last TR. Do you get a spin echo now? When does it occur?</p>
+    <p>Here 200 spins (isochromats) with a spread of frequencies are simulated, which mimics the R2' effect of
+      field inhomogeneity. The faint lines are M<sub>x</sub> (blue) and M<sub>y</sub> (pink) for some of the
+      individual spins (set how many with "Number of spins shown"), and the black line is the magnitude of their average, which is the signal we measure.
+      Do you get a spin echo now? When does it occur?</p>
+    <p><b>Things to try:</b> add a B0 offset, which shifts all the frequencies (for example a poorly shimmed or
+      off-center region).
+      What happens to M<sub>x</sub> and M<sub>y</sub>? Does the echo still form at TE, with the same height?</p>
     <div class="row">
       <div class="controls" id="c2"></div>
-      <div class="plots"><div class="plot tall" id="p2"></div></div>
+      <div class="plots">
+        <div class="diagram" id="timing2"></div>
+        <div class="plot tall" id="p2"></div>
+      </div>
     </div>
   </section>
 </main>
 
 <script>
-// Build the list of events for a spin echo experiment (two repetitions)
-function make_spin_echo(TR, TE) {
+// Build the list of events for a spin echo experiment with nrep repetitions
+function make_spin_echo(TR, TE, nrep) {
   const event_list = [];
-  for (let n = 0; n < 2; n++) {
+  for (let n = 0; n < nrep; n++) {
     // 90x - excite
     event_list.push({ flip: 90, phase: 0 });
 
@@ -64,8 +76,75 @@ function make_spin_echo(TR, TE) {
 
     // Time to the end of the TR
     for (let i = 0; i < 500; i++) event_list.push({ time: (TR - TE / 2) / 500 });
+
+    // Spoil: a dephasing (spoiler) gradient at the end of the TR destroys any transverse magnetization left,
+    // so only Mz carries over to the next excitation
+    event_list.push({ spoil: true });
   }
   return event_list;
+}
+
+// TE can be at most TR: set the TE slider's maximum to the current TR (and lower TE if it is now too long)
+function limit_TE(TE_slider, TR) {
+  TE_slider.max = TR;
+  if (+TE_slider.value > TR) TE_slider.value = TR;
+  TE_slider.showValue();
+  return +TE_slider.value;
+}
+
+// Plotly layout pieces that mark the echo time TE in each TR (a dashed line labeled TE) up to time tmax
+function te_marks(TR, TE, tmax) {
+  const shapes = [], annotations = [];
+  for (let tTE = TE; tTE <= tmax + 1e-9; tTE += TR) {
+    shapes.push({ type: 'line', x0: tTE, x1: tTE, y0: -1.05, y1: 1.05, line: { color: DIAGRAM_RED, width: 1.5, dash: 'dash' } });
+    annotations.push({ x: tTE, y: 1.05, text: 'TE', showarrow: false, xanchor: 'left', yanchor: 'top', font: { color: DIAGRAM_RED, size: 14 } });
+  }
+  return { shapes, annotations };
+}
+
+// Timing diagram of one TR, to scale: the 90 and 180 pulses, and the simulated signal |Mxy| over the first TR
+function draw_timing(div, TR, TE, t, mxy) {
+  const x0 = 110, P = 720;                                // P = width of one TR in pixels
+  const yRF = 155, yS = 260;                             // baselines of the two rows
+  const d = newDiagram(900, yS + 25), red = DIAGRAM_RED;
+  const px = time => x0 + time / TR * P;
+
+  // The top axis holds the RF pulses (B1, black) and the spoiler gradient (Grad., green)
+  const green = '#2a9d3a';
+  // Label "B1/Grad." as two pieces that meet at x = 42, so they line up whatever the font (&#8321; = subscript 1)
+  d.text(42, yRF + 6, 'B&#8321;/', 'text-anchor="end" font-size="18" font-style="italic"');
+  d.text(42, yRF + 6, 'Grad.', `font-size="18" font-style="italic" fill="${green}"`);
+  d.arrow(x0 - 20, yRF, d.W - 10, yRF);
+  d.axis(yS, '|M' + d.sub('xy', '|'), x0);
+
+  // RF pulses: 90x at 0, 180y at TE/2, and the next 90x at TR
+  for (const [time, flip, phase] of [[0, 90, 'x'], [TE / 2, 180, 'y'], [TR, 90, 'x']]) {
+    const h = flip / 3;
+    d.arrow(px(time), yRF, px(time), yRF - h);
+    d.text(px(time), yRF - h - 8, `${flip}&deg;` + d.sub(phase), `text-anchor="middle" fill="${red}" font-size="16"`);
+  }
+
+  // Signal over the first TR, from the simulation
+  let curve = '';
+  for (let i = 0; i < t.length && t[i] <= TR * (1 + 1e-9); i++) {   // (tolerance for rounding in the summed times)
+    curve += `${curve ? ' L' : 'M'}${px(t[i]).toFixed(1)},${(yS - 70 * mxy[i]).toFixed(1)}`;
+  }
+  d.path(curve, '#1f77b4');
+
+  // Spoiler at the end of the TR sets Mxy to zero. It is a gradient, not an RF pulse, so it is drawn as a
+  // gradient lobe in a different color on the same axis.
+  const ws = 9, xs = px(TR) - ws - 6;
+  d.path(`M${xs},${yRF} v-28 h${ws} v28`, green);
+  d.text(xs - 6, yRF - 10, 'spoiler gradient', `text-anchor="end" font-size="13" fill="${green}"`);
+
+  // Echo at TE
+  d.dashed(px(TE), yRF - 5, px(TE), yS);
+  d.text(px(TE) + 5, yS - 78, 'echo', `fill="${red}" font-size="14"`);
+
+  d.interval(x0, x0 + P, 18, `TR = ${TR.toFixed(1)} s`, 17);
+  d.interval(x0, px(TE), 48, `TE = ${(TE * 1e3).toFixed(0)} ms`, 16);
+  d.text(d.W - 10, yS + 22, 'time', `text-anchor="end" fill="${red}" font-size="16" font-style="italic"`);
+  d.show(div);
 }
 
 // ---------------------------------------------------------------
@@ -73,36 +152,49 @@ function make_spin_echo(TR, TE) {
 // ---------------------------------------------------------------
 const c1 = {};
 c1.T1   = addSlider('c1', { label: 'T1 [s]', min: 0.3, max: 5, step: 0.1, value: 1 }, spin_echo_sim);
-c1.T2   = addSlider('c1', { label: 'T2 [s]', min: 0.1, max: 0.5, step: 0.01, value: 0.4 }, spin_echo_sim);
-c1.TE   = addSlider('c1', { label: 'TE [s]', min: 0.01, max: 0.3, step: 0.001, value: 0.3 }, spin_echo_sim);
+c1.T2   = addSlider('c1', { label: 'T2 [s]', min: 0.1, max: 5, step: 0.01, value: 0.1 }, spin_echo_sim);
+c1.TE   = addSlider('c1', { label: 'TE [s]', min: 0.01, max: 2, step: 0.001, value: 0.3 }, spin_echo_sim);
 c1.TR   = addSlider('c1', { label: 'TR [s]', min: 0.5, max: 5, step: 0.1, value: 2 }, spin_echo_sim);
 c1.freq = addSlider('c1', { label: 'Freq. offset [Hz]', min: -20, max: 20, step: 0.1, value: 2 }, spin_echo_sim);
+c1.simT = addSlider('c1', { label: 'Simulation time [s]', min: 0.5, max: 20, step: 0.5, value: 4 }, spin_echo_sim);
 
 function spin_echo_sim() {
-  const event_list = make_spin_echo(+c1.TR.value, +c1.TE.value);
+  const TR = +c1.TR.value, TE = limit_TE(c1.TE, TR), sim_time = +c1.simT.value;
+  const event_list = make_spin_echo(TR, TE, Math.ceil(sim_time / TR));
   const M = blochNutation(event_list, [0, 0, 1], +c1.T1.value, +c1.T2.value, +c1.freq.value);
   const mxy = M.Mx.map((x, i) => Math.hypot(x, M.My[i]));
+  draw_timing('timing1', TR, TE, M.t, mxy);
   plot('p1', [line(M.t, M.Mx, 'M<sub>x</sub>'), line(M.t, M.My, 'M<sub>y</sub>'),
               line(M.t, mxy, '|M<sub>xy</sub>|', { line: { dash: 'dash' } }), line(M.t, M.Mz, 'M<sub>z</sub>')],
-       { xaxis: { title: 'Time [s]' }, yaxis: { title: 'Magnetization [a.u.]', range: [-1.05, 1.05] } });
+       Object.assign({ xaxis: { title: 'Time [s]', range: [0, sim_time] }, yaxis: { title: 'Magnetization [a.u.]', range: [-1.05, 1.05] } },
+                     te_marks(TR, TE, sim_time)));
 }
 
 // ---------------------------------------------------------------
 // 2. Many frequencies (R2' effect)
 // ---------------------------------------------------------------
 const c2 = {};
-c2.T1      = addSlider('c2', { label: 'T1 [s]', min: 0.3, max: 5, step: 0.1, value: 1 }, spin_echo_sim_mf);
-c2.T2      = addSlider('c2', { label: 'T2 [s]', min: 0.1, max: 0.5, step: 0.01, value: 0.4 }, spin_echo_sim_mf);
-c2.TE      = addSlider('c2', { label: 'TE [s]', min: 0.01, max: 0.3, step: 0.001, value: 0.3 }, spin_echo_sim_mf);
+c2.T1      = addSlider('c2', { label: 'T1 [s]', min: 0.3, max: 5, step: 0.1, value: 2 }, spin_echo_sim_mf);
+c2.T2      = addSlider('c2', { label: 'T2 [s]', min: 0.1, max: 5, step: 0.01, value: 1 }, spin_echo_sim_mf);
+c2.TE      = addSlider('c2', { label: 'TE [s]', min: 0.01, max: 2, step: 0.001, value: 0.5 }, spin_echo_sim_mf);
 c2.TR      = addSlider('c2', { label: 'TR [s]', min: 0.5, max: 2, step: 0.1, value: 2 }, spin_echo_sim_mf);
-c2.deltaB0 = addSlider('c2', { label: 'B0 range [Hz]', min: 0, max: 20, step: 1, value: 5 }, spin_echo_sim_mf);
+c2.deltaB0 = addSlider('c2', { label: 'B0 range [Hz]', min: 0, max: 20, step: 1, value: 10 }, spin_echo_sim_mf);
+c2.offset  = addSlider('c2', { label: 'B0 offset [Hz]', min: -20, max: 20, step: 0.5, value: 0 }, spin_echo_sim_mf);
+c2.Nshow   = addSlider('c2', { label: 'Number of spins shown', min: 0, max: 200, step: 1, value: 4 }, spin_echo_sim_mf);
+c2.nTR     = addSlider('c2', { label: 'Simulation time [number of TRs]', min: 1, max: 3, step: 1, value: 1 }, spin_echo_sim_mf);
 
 function spin_echo_sim_mf() {
-  const TR = +c2.TR.value, deltaB0 = +c2.deltaB0.value;
-  const Nsim = 101;
-  // Same frequency range as the notebook: from -deltaB0/2 to +deltaB0
-  const freqs = linspace(-deltaB0 / 2, deltaB0, Nsim);
-  const event_list = make_spin_echo(TR, +c2.TE.value);
+  const TR = +c2.TR.value, TE = limit_TE(c2.TE, TR), deltaB0 = +c2.deltaB0.value, nTR = +c2.nTR.value;
+  const Nsim = 200;   // number of spins (isochromats) simulated
+  // Frequency offsets spread evenly and symmetrically about the B0 offset, over a range of deltaB0
+  const offset = +c2.offset.value;
+  const freqs = linspace(offset - deltaB0 / 2, offset + deltaB0 / 2, Nsim);
+  const event_list = make_spin_echo(TR, TE, nTR);
+
+  // Which individual spins to draw: Nshow of them, spread evenly over the frequencies
+  const Nshow = +c2.Nshow.value;
+  const shown = new Set();
+  for (let k = 0; k < Nshow; k++) shown.add(Nshow === 1 ? Math.floor(Nsim / 2) : Math.round(k * (Nsim - 1) / (Nshow - 1)));
 
   const traces = [];
   let sumX = null, sumY = null, t = null;
@@ -111,19 +203,20 @@ function spin_echo_sim_mf() {
     if (!sumX) { sumX = new Float64Array(M.t.length); sumY = new Float64Array(M.t.length); t = M.t; }
     for (let i = 0; i < t.length; i++) { sumX[i] += M.Mx[i] / Nsim; sumY[i] += M.My[i] / Nsim; }
 
-    // Show a few of the individual spins
-    if (count % 30 === 0) {
-      const first = count === 0;
+    // Show some of the individual spins
+    if (shown.has(count)) {
+      const first = traces.length === 0;   // one legend entry for all of them
       traces.push(line(t, M.Mx, 'M<sub>x</sub>', { line: { color: 'lightsteelblue' }, showlegend: first, legendgroup: 'x' }));
       traces.push(line(t, M.My, 'M<sub>y</sub>', { line: { color: 'lightpink' }, showlegend: first, legendgroup: 'y' }));
     }
   });
   const mxy = sumX.map((x, i) => Math.hypot(x, sumY[i]));
-  traces.push(line(t, mxy, '|M<sub>xy</sub>| (sum of all spins)', { line: { color: 'black' } }));
+  traces.push(line(t, mxy, '|M<sub>xy</sub>| (average of all spins)', { line: { color: 'black' } }));
+  draw_timing('timing2', TR, TE, t, mxy);
 
-  const tmax = t[t.length - 1];
-  plot('p2', traces, { xaxis: { title: 'Time [s]', range: [tmax - TR, tmax] },
-                       yaxis: { title: 'Magnetization [a.u.]', range: [-1.05, 1.05] } });
+  plot('p2', traces, Object.assign({ xaxis: { title: 'Time [s]', range: [0, nTR * TR] },
+                                     yaxis: { title: 'Magnetization [a.u.]', range: [-1.05, 1.05] } },
+                                   te_marks(TR, TE, nTR * TR)));
 }
 
 spin_echo_sim();

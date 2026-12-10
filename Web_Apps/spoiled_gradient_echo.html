@@ -26,14 +26,25 @@
     <li><b>&alpha;</b> sets the flip angle, typically 0&deg; to 90&deg;</li>
     <li><b>TE</b> is the time after the excitation and determines how much T2* weighting is in the image</li>
   </ul>
+  <p>The timing diagram in section 1 shows the sequence for the current settings. Each RF pulse (B<sub>1</sub>) is
+    drawn with a height set by its flip angle. A readout gradient is centered at TE, and a spoiler gradient at the end
+    of each TR dephases (spoils) whatever transverse magnetization is left. The bottom row is the signal
+    |M<sub>xy</sub>| after each pulse, decaying with T2*. It is sampled at TE.</p>
 
   <section class="demo">
     <h2>1. Signal evolution over a train of excitations</h2>
     <p>Change the parameters and check that the signal changes as you expect. Pay attention to the magnetization
-      at the end of the chain: does it reach a steady state? How many TRs does that take?</p>
+      at the end of the chain: does it reach a steady state? How many TRs does that take? The dots mark the signal
+      measured at TE in each TR.</p>
     <div class="row">
       <div class="controls" id="c1"></div>
-      <div class="plots"><div class="plot tall" id="p1"></div></div>
+      <div class="plots">
+        <div class="diagram">
+          <div id="timing"></div>
+          <p class="note">Timing diagram for the first few TRs. TE and the T2* decay are drawn to scale within each TR.</p>
+        </div>
+        <div class="plot tall" id="p1"></div>
+      </div>
     </div>
   </section>
 
@@ -75,6 +86,7 @@ c1.T2    = addSlider('c1', { label: 'T2* [s]', min: 0.01, max: 0.5, step: 0.01, 
 c1.TR    = addSlider('c1', { label: 'TR [s]', min: 0.01, max: 5, step: 0.01, value: 0.2 }, spgr_sim);
 c1.freq  = addSlider('c1', { label: 'Off resonance [Hz]', min: -100, max: 100, step: 1, value: 0 }, spgr_sim);
 c1.alpha = addSlider('c1', { label: 'Flip [deg]', min: 0, max: 90, step: 1, value: 30 }, spgr_sim);
+c1.TE    = addSlider('c1', { label: 'TE [ms]', min: 1, max: 100, step: 1, value: 10 }, spgr_sim);
 c1.simT  = addSlider('c1', { label: 'Simulation time [s]', min: 1, max: 20, step: 0.5, value: 5 }, spgr_sim);
 
 function make_excite_chain(TR, alpha, nexcite, steps_per_TR) {
@@ -94,6 +106,14 @@ function make_excite_chain(TR, alpha, nexcite, steps_per_TR) {
 
 function spgr_sim() {
   const TR = +c1.TR.value, sim_time = +c1.simT.value;
+
+  // TE must fit inside TR (leave room for the spoiler): limit it to 80% of TR
+  c1.TE.max = Math.max(1, Math.min(100, Math.floor(0.8 * TR * 1e3)));
+  if (+c1.TE.value > +c1.TE.max) c1.TE.value = c1.TE.max;
+  c1.TE.showValue();
+  const TE = c1.TE.value * 1e-3;
+  draw_timing(TR, TE, +c1.alpha.value, +c1.T1.value, +c1.T2.value);
+
   const nexcite = Math.ceil(sim_time / TR);
 
   // The notebook uses 100 steps per TR. For very short TRs we use fewer so the plot stays fast.
@@ -103,9 +123,70 @@ function spgr_sim() {
   const M = blochNutation(event_list, [0, 0, 1], +c1.T1.value, +c1.T2.value, +c1.freq.value);
   const mxy = M.Mx.map((x, i) => Math.hypot(x, M.My[i]));
 
+  // Signal at TE: |Mxy| just after each pulse, decayed by T2* for a time TE
+  const t_TE = [], s_TE = [];
+  event_list.forEach((e, i) => {
+    if (e.flip !== undefined) { t_TE.push(M.t[i + 1] + TE); s_TE.push(mxy[i + 1] * Math.exp(-TE / +c1.T2.value)); }
+  });
+
   plot('p1', [line(M.t, M.Mx, 'M<sub>x</sub>'), line(M.t, M.My, 'M<sub>y</sub>'),
-              line(M.t, mxy, '|M<sub>xy</sub>|', { line: { dash: 'dash' } }), line(M.t, M.Mz, 'M<sub>z</sub>')],
+              line(M.t, mxy, '|M<sub>xy</sub>|', { line: { dash: 'dash' } }), line(M.t, M.Mz, 'M<sub>z</sub>'),
+              line(t_TE, s_TE, 'Signal at TE', { mode: 'markers', marker: { color: 'black', size: 6 } })],
        { xaxis: { title: 'Time [s]', range: [0, sim_time] }, yaxis: { title: 'Magnetization [a.u.]', range: [-1.05, 1.05] } });
+}
+
+// Timing diagram (SVG), redrawn whenever a parameter changes.
+// Rows: RF pulses, gradients, and the signal. Each TR is the same width on screen, so TE and the T2* decay are to
+// scale within a TR (TR itself is not: a 10 ms and a 2 s TR look the same width).
+function draw_timing(TR, TE, alpha, T1, T2star) {
+  const x0 = 90, P = 240, npulse = 4;                    // P = width of one TR in pixels
+  const yRF = 110, yG = 180, yS = 260;                   // baselines of the three rows
+  const d = newDiagram(900, yS + 40), red = DIAGRAM_RED;
+  const px = t => t / TR * P;                            // time within a TR -> pixels
+
+  // Steady state signal just after a pulse (sets the height of the signal curves)
+  const E1 = Math.exp(-TR / T1), a = alpha * Math.PI / 180;
+  const Mss = Math.sin(a) * (1 - E1) / (1 - Math.cos(a) * E1);
+
+  d.axis(yRF, 'B' + d.sub('1'), x0);
+  d.axis(yG, 'G' + d.sub('read'), x0);
+  d.axis(yS, '|M' + d.sub('xy', '|'), x0);
+
+  for (let n = 0; n < npulse; n++) {
+    const x = x0 + n * P;
+    // RF pulse: an arrow whose height follows the flip angle
+    const h = 60 * alpha / 90;
+    if (h > 2) d.arrow(x, yRF, x, yRF - h); else d.path(`M${x},${yRF} v-2`);
+    d.text(x, yRF - h - 8, `${alpha}&deg;`, `text-anchor="middle" fill="${red}" font-size="16"`);
+    if (n === npulse - 1) break;                         // the last pulse only starts the next TR
+
+    // Readout gradient centered at TE, spoiler gradient at the end of the TR
+    const xr = x + px(TE), wr = Math.min(16, px(TE)), ws = 18;
+    d.path(`M${xr - wr / 2},${yG} v-30 h${wr} v30`);
+    d.path(`M${x + P - ws - 8},${yG} v-40 h${ws} v40`);
+    if (n === 0) {
+      d.text(xr, yG - 36, 'readout', 'text-anchor="middle" font-size="12" fill="#555"');
+      d.text(x + P - ws / 2 - 8, yG + 18, 'spoiler', 'text-anchor="middle" font-size="12" fill="#555"');
+    }
+
+    // Signal: decays with T2* after the pulse, sampled at TE, then spoiled to zero
+    let curve = `M${x},${yS}`;
+    for (let k = 0; k <= 60; k++) {
+      const t = (P - ws - 8) / P * TR * k / 60;
+      curve += ` L${(x + px(t)).toFixed(1)},${(yS - 55 * Mss * Math.exp(-t / T2star)).toFixed(1)}`;
+    }
+    d.path(curve + ` V${yS}`, '#1f77b4');
+    d.dot(xr, yS - 55 * Mss * Math.exp(-TE / T2star));
+
+    // TE: a dashed line through all rows at the readout
+    d.dashed(xr, yRF - 5, xr, yS);
+  }
+
+  // TR and TE intervals over the first TR
+  d.interval(x0, x0 + P, 20, `TR = ${(TR * 1e3).toFixed(0)} ms`, 17);
+  d.interval(x0, x0 + px(TE), yS + 22, `TE = ${(TE * 1e3).toFixed(0)} ms`, 15);
+  d.text(d.W - 10, yS + 27, 'time', `text-anchor="end" fill="${red}" font-size="16" font-style="italic"`);
+  d.show('timing');
 }
 
 // ---------------------------------------------------------------

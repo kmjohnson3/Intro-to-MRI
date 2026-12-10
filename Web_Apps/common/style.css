@@ -36,6 +36,8 @@ section.demo h2 { margin-top: 0.2em; }
 .plot.half { width: 50%; height: 360px; }
 .plot.third { width: 33.3%; height: 380px; }
 .plot.tall { height: 560px; }
+.diagram { width: 100%; }  /* a full-width row above the plots (e.g. a timing diagram) */
+.diagram svg { display: block; }
 
 /* Controls created by ui.js */
 .ctrl { margin: 0.55em 0; }
