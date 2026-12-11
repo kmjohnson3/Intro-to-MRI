@@ -4,3 +4,6 @@
 
 # Local certificates
 *.pem
+
+# Local reference material (not part of the repository)
+REFERENCE_MATERIAL/

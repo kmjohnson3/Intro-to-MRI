@@ -19,7 +19,7 @@
 </header>
 <main>
   <p>This page explores the Bloch equation solutions for a spoiled gradient echo (SPGR) sequence: a train of
-    RF pulses with flip angle \(\alpha\) repeated every \(\mathrm{TR}\). After each \(\mathrm{TR}\) any transverse magnetization left over is
+    RF pulses with flip angle \(\alpha\) repeated every \(\mathrm{TR}\). After each \(\mathrm{TR}\), any transverse magnetization left over is
     destroyed ("spoiled"), so only \(M_z\) carries over to the next excitation. The nutation solver has a
     special <code>spoil</code> flag that sets \(M_{xy}\) to zero. We could simulate the dephasing process
     explicitly, but that adds a lot of complexity.</p>
@@ -52,7 +52,7 @@
   </section>
 
   <section class="demo">
-    <h2>2. Steady state magnetization in z vs. \(T_1\)</h2>
+    <h2>2. Steady-state magnetization in z vs. \(T_1\)</h2>
     <p>In the steady state, the magnetization is the same from one excitation to the next. Just before each
       excitation the longitudinal (z) magnetization approaches</p>
     <p class="eq">$$M_z^- = M_0\, \frac{1 - e^{-\mathrm{TR}/T_1}}{1 - \cos\alpha\; e^{-\mathrm{TR}/T_1}}$$</p>
@@ -64,10 +64,10 @@
 
   <section class="demo">
     <h2>3. Signal vs. flip angle</h2>
-    <p>The signal comes from the steady state \(M_z^-\) of section 2, tipped into the transverse plane by the flip
+    <p>The signal comes from the steady-state \(M_z^-\) of section 2, tipped into the transverse plane by the flip
       angle:</p>
     <p class="eq">$$M_{xy} = M_z^- \sin\alpha$$</p>
-    <p>Combining this with the steady state \(M_z^-\) gives the steady state signal:</p>
+    <p>Combining this with the steady-state \(M_z^-\) gives the steady-state signal:</p>
     <p class="eq">$$M_{xy} = M_0\, \frac{\left(1 - e^{-\mathrm{TR}/T_1}\right) \sin\alpha}{1 - \cos\alpha\; e^{-\mathrm{TR}/T_1}}$$</p>
     <ul>
       <li>Can you maximize the difference between two tissues with different \(T_1\) values?</li>

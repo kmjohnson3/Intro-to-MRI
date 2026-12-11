@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RF Excitation</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>RF Excitation</h1>
+</header>
+<main>
+  <p>This animation follows the magnetization \(\mathbf{M}\) (blue arrow) during an RF pulse, seen from two points of
+    view. The red arrow is the RF field \(B_1\), and the black line traces the tip of \(\mathbf{M}\).</p>
+  <ul>
+    <li><b>Lab frame:</b> the view of a fixed observer. The main field \(B_0\) points along \(z\), and the magnetization
+      precesses about it at the Larmor frequency \(f_0 = \bar{\gamma} B_0\). The RF field rotates in the transverse
+      plane at the RF frequency. Together they spiral the magnetization down from \(z\).</li>
+    <li><b>Rotating frame:</b> the view of an observer who rotates about \(z\) at the RF frequency. On resonance
+      the precession disappears and \(B_1\) stands still, so the magnetization simply rotates about \(B_1\) by the
+      flip angle \(\alpha = \int \gamma B_1(t)\, dt\).</li>
+  </ul>
+  <p>The magnetization is the sum of many individual spins. With "Show individual spins", a random set of spins
+    (gray arrows) is drawn, pointing in nearly every direction with a small excess along \(z\), the direction of
+    \(B_0\). The blue arrow is still the net magnetization, drawn at full length. Before the pulse, each spin precesses
+    about \(z\) in the lab frame, while their sum points along \(z\) and does not move. The RF pulse rotates every spin
+    together, as if they were fixed to one rigid body, so the net magnetization rotates with them.</p>
+  <p class="note">The Larmor frequency is made very slow (a few cycles per pulse) so the precession can be
+    followed; in a real scanner it is millions of cycles per millisecond. Relaxation is not included. One frame is one
+    time step.</p>
+
+  <section class="demo">
+    <h2>A single RF pulse</h2>
+    <p><b>Things to try:</b> set the flip angle to \(180^\circ\). Where does the magnetization end up in each frame?
+      Add a frequency offset. Why is the flip angle no longer correct? Change the RF to linear polarization: in
+      the rotating frame \(B_1\) now wobbles, because a linear field is the sum of two fields rotating in opposite
+      directions, and only one of them rotates with the frame. Show the individual spins: what do they do before the
+      pulse in each frame?</p>
+    <div class="row">
+      <div class="controls" id="c1"></div>
+      <div class="plots">
+        <div style="width: 100%; text-align: center; font-size: 0.95em; margin: 0.3em 0">
+          <span style="margin-right: 1.5em"><span style="display: inline-block; width: 1.6em; height: 0.5em; background: #1f4fbf; border-radius: 2px; vertical-align: middle"></span> Magnetization \(\mathbf{M}\)</span>
+          <span style="margin-right: 1.5em"><span style="display: inline-block; width: 1.6em; height: 0.5em; background: #d62728; border-radius: 2px; vertical-align: middle"></span> RF field \(B_1\)</span>
+          <span style="margin-right: 1.5em"><span style="display: inline-block; width: 1.6em; border-top: 2px solid black; vertical-align: middle"></span> Path of the tip of \(\mathbf{M}\)</span>
+          <span><span style="display: inline-block; width: 1.6em; height: 0.5em; background: #999; border-radius: 2px; vertical-align: middle"></span> Individual spins (optional)</span>
+        </div>
+        <div class="plot half" id="plab" style="height: 420px"></div>
+        <div class="plot half" id="prot" style="height: 420px"></div>
+        <div class="plot" id="psig" style="height: 280px"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------
+// Simulation (in the rotating frame, then rotated back to the lab frame)
+// ---------------------------------------------------------------
+// Rotate v about the unit vector k by angle theta [rad] (Rodrigues' formula)
+function rotate(v, k, theta) {
+  const c = Math.cos(theta), s = Math.sin(theta), kv = k[0] * v[0] + k[1] * v[1] + k[2] * v[2];
+  const kxv = [k[1] * v[2] - k[2] * v[1], k[2] * v[0] - k[0] * v[2], k[0] * v[1] - k[1] * v[0]];
+  return [0, 1, 2].map(q => v[q] * c + kxv[q] * s + k[q] * kv * (1 - c));
+}
+// The lab frame view of a rotating frame vector at phase phi = 2 pi f_RF t.
+// Protons precess clockwise seen from +z, and so does the rotating frame.
+const to_lab = (v, phi) => [v[0] * Math.cos(phi) + v[1] * Math.sin(phi), -v[0] * Math.sin(phi) + v[1] * Math.cos(phi), v[2]];
+
+// T0 steps of free precession, P steps of RF pulse, then F steps of free precession.
+// Frequencies are in cycles per pulse length.
+function simulate({ flip, larmor, offset, linear, before, after, P = 1200, sub = 4 }) {
+  const T0 = Math.round(before * P), F = Math.round(after * P), nf = T0 + P + F + 1;
+  // The Larmor frequency is set by B0. The RF (and the rotating frame) turns at the Larmor frequency minus the offset.
+  const dw = 2 * Math.PI * offset / P;         // Larmor minus RF frequency [rad per step]
+  const wrf = 2 * Math.PI * larmor / P - dw;   // RF (and frame) rotation [rad per step]
+  const b1 = flip * Math.PI / 180 / P;         // gamma*B1 of the co-rotating field [rad per step]
+  // gamma*B1 in the rotating frame at step t. A linear field 2 b1 cos(wrf t) along x is a co-rotating part
+  // (constant along x in this frame) plus a counter-rotating part (turning at twice the RF frequency).
+  const B1rot = (t) => t < T0 || t > T0 + P ? [0, 0] : linear ? [b1 * (1 + Math.cos(2 * wrf * t)), b1 * Math.sin(2 * wrf * t)] : [b1, 0];
+
+  // Every spin feels the same field, so they all turn by the same rotation. We follow where the rotation takes
+  // the x, y and z directions (R = [rx, ry, rz]); a spin s then points along s.x rx + s.y ry + s.z rz.
+  // The net magnetization starts along z, so it is rz.
+  const out = { R: [], phi: [], M: [], Mlab: [], B1: [], B1lab: [], nf, T0, P };
+  let R = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+  for (let t = 0; t < nf; t++) {
+    const b = B1rot(t), phi = wrf * t, m = R[2];
+    out.R.push(R); out.phi.push(phi);
+    out.M.push(m); out.Mlab.push(to_lab(m, phi));
+    out.B1.push([b[0], b[1], 0]); out.B1lab.push(to_lab([b[0], b[1], 0], phi));
+    // dM/dt = M x (gamma B): a clockwise rotation about the field in the rotating frame (B1 plus the offset
+    // along z). Small sub-steps follow the wobbling linear field.
+    for (let k = 0; k < sub; k++) {
+      const bb = B1rot(t + (k + 0.5) / sub), w = [bb[0], bb[1], dw], n = Math.hypot(...w);
+      if (n > 0) R = R.map(r => rotate(r, w.map(v => v / n), -n / sub));
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------
+// Drawing (solid arrows as in the Echo Formation page)
+// ---------------------------------------------------------------
+// A solid 3D arrow from the origin to v: a cylinder (the stem) and a cone (the head), added to a mesh3d trace.
+function add_arrow(mesh, v, stemRadius, headLength, headRadius, color) {
+  const L = Math.hypot(...v); if (L < 1e-6) return;
+  const d = v.map(c => c / L);
+  const a = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  let u = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]];
+  const un = Math.hypot(...u); u = u.map(c => c / un);
+  const w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const h = Math.min(headLength, 0.5 * L), s = L - h, S = 12;
+  const point = (p) => { mesh.x.push(p[0]); mesh.y.push(p[1]); mesh.z.push(p[2]); mesh.vertexcolor.push(color); return mesh.x.length - 1; };
+  const ring = (t, r) => Array.from({ length: S }, (_, k) => {
+    const cs = r * Math.cos(2 * Math.PI * k / S), sn = r * Math.sin(2 * Math.PI * k / S);
+    return point([0, 1, 2].map(q => t * d[q] + cs * u[q] + sn * w[q]));
+  });
+  const tri = (i, j, k) => { mesh.i.push(i); mesh.j.push(j); mesh.k.push(k); };
+  const bottom = ring(0, stemRadius), top = ring(s, stemRadius), base = ring(s, headRadius);
+  const c0 = point([0, 0, 0]), cb = point(d.map(c => s * c)), tip = point(v);
+  for (let k = 0; k < S; k++) {
+    const k1 = (k + 1) % S;
+    tri(bottom[k], bottom[k1], top[k]); tri(top[k], bottom[k1], top[k1]);
+    tri(c0, bottom[k1], bottom[k]); tri(cb, base[k], base[k1]); tri(base[k], tip, base[k1]);
+  }
+}
+const new_mesh = () => ({ type: 'mesh3d', x: [], y: [], z: [], i: [], j: [], k: [], vertexcolor: [], opacity: 1,
+                          flatshading: false, hoverinfo: 'skip', lighting: { ambient: 0.6, diffuse: 0.6, specular: 0.2 } });
+
+// Both 3D views share one camera: turning or zooming one view turns the other to match.
+let camera = { eye: { x: 1.25, y: 1.25, z: 1.0 } };
+function link_cameras(from, to) {
+  const follow = (e) => {
+    if (!e || !e['scene.camera']) return;
+    // A view that was just moved to match the other reports the same camera back: ignore it to avoid a loop
+    if (JSON.stringify(e['scene.camera']) === JSON.stringify(camera)) return;
+    camera = e['scene.camera'];
+    Plotly.relayout(to, { 'scene.camera': camera });
+  };
+  $(from).on('plotly_relayouting', follow);           // while dragging
+  $(from).on('plotly_relayout', follow);              // when the drag ends
+}
+
+function draw_frame(div, title, M, B1, path, scale, spins) {
+  const arrows = new_mesh();
+  const spinMesh = new_mesh();
+  spinMesh.opacity = 0.5;
+  for (const s of spins) add_arrow(spinMesh, s.map(v => 0.6 * v), 0.012, 0.08, 0.03, '#999');
+  add_arrow(arrows, M, 0.035, 0.15, 0.08, '#1f4fbf');                        // magnetization
+  add_arrow(arrows, B1.map(v => v * scale), 0.025, 0.12, 0.06, '#d62728');   // RF field
+  const axisLine = (p) => ({ type: 'scatter3d', mode: 'lines', x: [0, p[0]], y: [0, p[1]], z: [0, p[2]],
+                            line: { color: 'gray', width: 2, dash: 'dot' }, hoverinfo: 'skip' });
+  const ax = (t) => ({ title: t, range: [-1, 1], showbackground: false, zeroline: false });
+  plot(div, [
+    axisLine([1, 0, 0]), axisLine([0, 1, 0]), axisLine([0, 0, 1]), spinMesh, arrows,
+    { type: 'scatter3d', mode: 'lines', x: path.map(p => p[0]), y: path.map(p => p[1]), z: path.map(p => p[2]),
+      line: { color: 'black', width: 2 }, hoverinfo: 'skip' },
+  ], { title, showlegend: false, margin: { l: 0, r: 0, t: 40, b: 0 }, uirevision: 'keep',
+       scene: { xaxis: ax('X'), yaxis: ax('Y'), zaxis: ax('Z'), aspectmode: 'cube',
+                camera } });
+}
+
+function draw_signal(sim) {
+  const t = Array.from({ length: sim.nf }, (_, k) => k);
+  plot('psig', [
+    line(t, sim.Mlab.map(m => m[0]), 'M<sub>x</sub> (lab)', { line: { color: 'gray', width: 1 } }),
+    line(t, sim.M.map(m => m[0]), 'M<sub>x</sub> (rotating)', { line: { color: '#1f77b4' } }),
+    line(t, sim.M.map(m => m[1]), 'M<sub>y</sub> (rotating)', { line: { color: '#e377c2' } }),
+    line(t, sim.M.map(m => m[2]), 'M<sub>z</sub>', { line: { color: 'black', width: 3 } }),
+  ], { title: 'Magnetization (orange: RF pulse)', margin: { l: 60, r: 20, t: 40, b: 45 },
+       legend: { x: 1, xanchor: 'right', y: 0, yanchor: 'bottom', bgcolor: 'rgba(255,255,255,0.8)' },
+       xaxis: { title: 'Time step' }, yaxis: { title: 'M / M<sub>0</sub>', range: [-1.05, 1.05] },
+       shapes: [{ type: 'line', x0: 0, x1: 0, yref: 'paper', y0: 0, y1: 1, line: { color: 'red', width: 2 } },
+                { type: 'rect', x0: sim.T0, x1: sim.T0 + sim.P, yref: 'paper', y0: 0, y1: 1, fillcolor: 'orange', opacity: 0.25, line: { width: 0 } }] });
+}
+
+// ---------------------------------------------------------------
+// Controls and animation
+// ---------------------------------------------------------------
+const c = {};
+c.flip    = addSlider('c1', { label: 'Flip angle [deg]', min: 0, max: 360, step: 5, value: 90 }, rebuild);
+c.larmor  = addSlider('c1', { label: 'Larmor frequency \\(f_0\\) [cycles per pulse]', min: 0, max: 20, step: 1, value: 10 }, rebuild);
+c.offset  = addSlider('c1', { label: 'Frequency offset \\(\\Delta f\\) [cycles per pulse]', min: -1, max: 1, step: 0.05, value: 0 }, rebuild);
+c.pol     = addSelect('c1', { label: 'RF polarization', options: [['circular', 'Circular (rotating)'], ['linear', 'Linear (along x)']], value: 'circular' }, rebuild);
+c.before  = addSlider('c1', { label: 'Free precession before the pulse [pulse lengths]', min: 0, max: 1, step: 0.25, value: 0.25 }, rebuild);
+c.after   = addSlider('c1', { label: 'Free precession after the pulse [pulse lengths]', min: 0, max: 2, step: 0.25, value: 0.5 }, rebuild);
+c.showSpins = addToggle('c1', { label: 'Show individual spins', value: false }, rebuild);
+c.nspins  = addSlider('c1', { label: 'Number of spins', min: 10, max: 300, step: 10, value: 100 }, rebuild);
+c.speed   = addSlider('c1', { label: 'Speed [steps per frame]', min: 1, max: 30, step: 1, value: 6 });
+c.frame   = addSlider('c1', { label: 'Time step', min: 0, max: 1, step: 1, value: 0 }, () => { stop(); show(); });
+const play = addButton('c1', 'Play', () => (timer ? stop() : start()));
+
+let sim, spins = [], timer = null;
+
+// A near isotropic random set of spin directions, with a small excess along +z (as in the MATLAB
+// precseccion_plots scripts: phi = acos(2 u^(2/3) - 1)). A fixed seed gives the same set every time.
+function random_spins(n) {
+  let seed = 12345;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  return Array.from({ length: n }, () => {
+    const theta = 2 * Math.PI * rand(), phi = Math.acos(2 * Math.pow(rand(), 2 / 3) - 1);
+    return [Math.sin(phi) * Math.cos(theta), Math.sin(phi) * Math.sin(theta), Math.cos(phi)];
+  });
+}
+
+function rebuild() {
+  sim = simulate({ flip: +c.flip.value, larmor: +c.larmor.value, offset: +c.offset.value,
+                   linear: c.pol.value === 'linear', before: +c.before.value, after: +c.after.value });
+  c.nspins.disabled = !c.showSpins.checked;
+  spins = c.showSpins.checked ? random_spins(Math.round(+c.nspins.value)) : [];
+  c.frame.max = sim.nf - 1;
+  if (+c.frame.value > sim.nf - 1) c.frame.value = sim.nf - 1;
+  // One length scale for the fields: the largest field drawn is 0.8 long
+  sim.scale = 0.8 / Math.max(1e-12, ...sim.B1lab.map(v => Math.hypot(...v)));
+  draw_signal(sim);
+  show();
+}
+
+function show() {
+  const f = Math.min(Math.round(+c.frame.value), sim.nf - 1);
+  c.frame.showValue();
+  const when = f < sim.T0 ? 'before the pulse' : f <= sim.T0 + sim.P ? 'during the pulse' : 'after the pulse';
+  // each spin, turned by this frame's rotation (rotating frame), and in the lab frame
+  const [rx, ry, rz] = sim.R[f];
+  const spinsRot = spins.map(s => [0, 1, 2].map(q => s[0] * rx[q] + s[1] * ry[q] + s[2] * rz[q]));
+  const spinsLab = spinsRot.map(v => to_lab(v, sim.phi[f]));
+  draw_frame('plab', `Lab frame (${when})`, sim.Mlab[f], sim.B1lab[f], sim.Mlab.slice(0, f + 1), sim.scale, spinsLab);
+  draw_frame('prot', `Rotating frame (${when})`, sim.M[f], sim.B1[f], sim.M.slice(0, f + 1), sim.scale, spinsRot);
+  Plotly.relayout('psig', { 'shapes[0].x0': f, 'shapes[0].x1': f });
+}
+
+function start() {
+  if (+c.frame.value >= sim.nf - 1) c.frame.value = 0;
+  play.textContent = 'Pause';
+  const tick = () => {
+    const f = Math.min(+c.frame.value + +c.speed.value, sim.nf - 1);
+    c.frame.value = f;
+    show();
+    if (f >= sim.nf - 1) stop(); else timer = requestAnimationFrame(tick);
+  };
+  timer = requestAnimationFrame(tick);
+}
+
+function stop() {
+  if (timer) cancelAnimationFrame(timer);
+  timer = null;
+  play.textContent = 'Play';
+}
+
+rebuild();
+link_cameras('plab', 'prot');
+link_cameras('prot', 'plab');
+</script>
+</body>
+</html>

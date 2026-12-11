@@ -26,14 +26,14 @@
 
   <section class="demo">
     <h2>1. Standard (Runge-Kutta) solver: an excitation experiment</h2>
-    <p>With relaxation the Bloch equations in matrix form are</p>
+    <p>With relaxation, the Bloch equations in matrix form are</p>
     <div class="eq">$$
 \frac{d}{dt}\begin{bmatrix} M_x \\ M_y \\ M_z \end{bmatrix} =
 \begin{bmatrix} -1/T_2 & \gamma B_z & -\gamma B_y \\ -\gamma B_z & -1/T_2 & \gamma B_x \\ \gamma B_y & -\gamma B_x & -1/T_1 \end{bmatrix}
 \begin{bmatrix} M_x \\ M_y \\ M_z \end{bmatrix} +
 \begin{bmatrix} 0 \\ 0 \\ 1/T_1 \end{bmatrix}
 $$</div>
-    <p>These are integrated with a 4th order Runge-Kutta method (<code>blochRK4</code> in
+    <p>These are integrated with a 4th-order Runge-Kutta method (<code>blochRK4</code> in
       <code>common/mri.js</code>). A single RF pulse rotates the magnetization by the flip angle
       \(\alpha = \int \gamma B_1(t)\, dt\), then the magnetization relaxes.</p>
     <p><b>Things to try:</b></p>

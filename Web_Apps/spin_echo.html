@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Spin Echo</title>
+  <title>Spin Echo [2D]</title>
   <link rel="stylesheet" href="common/style.css">
   <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="common/ui.js"></script>
@@ -15,13 +15,13 @@
 <body>
 <header>
   <a href="index.html">&larr; All apps</a>
-  <h1>Spin Echo</h1>
+  <h1>Spin Echo [2D]</h1>
 </header>
 <main>
   <p>This page explores the Bloch equation solutions for a spin echo sequence: a \(90^\circ_x\) excitation,
     a \(180^\circ_y\) refocusing pulse at \(\mathrm{TE}/2\), and a spin echo at \(\mathrm{TE}\). This is repeated every \(\mathrm{TR}\). A spoiler (dephasing) gradient at the end of each \(\mathrm{TR}\) sets any
     transverse magnetization left over to zero, so only \(M_z\) carries over to the next excitation.
-    The simulation uses the nutation (event based) solver.</p>
+    The simulation uses the nutation (event-based) solver.</p>
   <ul>
     <li>\(\mathbf{TR}\) sets the time between excitations, typically 0.5 to 10&nbsp;s</li>
     <li>\(\mathbf{TE}\) is the time from the excitation to the spin echo and determines how much \(T_2\) weighting is
