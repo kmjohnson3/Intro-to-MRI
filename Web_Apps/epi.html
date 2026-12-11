@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Echo Planar Imaging (EPI)</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Echo Planar Imaging (EPI)</h1>
+</header>
+<main>
+  <p>Echo planar imaging (EPI) collects all of k-space after a single excitation. The readout gradient switches back
+    and forth, and a short phase encoding "blip" between readouts moves to the next line of k-space. This makes EPI
+    very fast, but it also makes it sensitive to off-resonance.</p>
+  <p>A spin that is off resonance by \(\Delta f\) gains a phase \(2\pi \Delta f\, t\), where \(t\) is the time the
+    sample is collected. Along the readout (x), neighboring samples are only \(T_\text{read}/N\) apart, so little phase
+    builds up. Along the phase encoding direction (y), neighboring lines are a whole echo spacing
+    \(\mathrm{ESP} = T_\text{read} + T_\text{blip}\) apart. The phase then grows linearly with \(k_y\), and the
+    Fourier transform turns a linear phase into a shift. Each part of the object moves along y by</p>
+  $$\Delta y \;[\text{pixels}] = \frac{\Delta f}{\mathrm{BW}_\text{PE}}, \qquad \mathrm{BW}_\text{PE} = \frac{1}{N\, \mathrm{ESP}},$$
+  <p>where \(\mathrm{BW}_\text{PE}\) is the bandwidth per pixel in the phase encoding direction. When the off-resonance
+    changes across the object (for example near air&ndash;tissue interfaces such as the sinuses), different parts move by
+    different amounts and the image is distorted. The fat ring has a chemical shift of 440&nbsp;Hz (as at 3T), so it
+    shifts as a whole.</p>
+
+  <section class="demo">
+    <h2>EPI simulation</h2>
+    <p>The water and fat phantom is on a \(128 \times 128\) grid, and the off-resonance is a smooth bump near the top
+      of the object (scaled by the maximum off-resonance). The signal of every sample is computed by summing over all
+      pixels, each with its own off-resonance phase:
+      \(s(t) = \sum_{x,y} m(x,y)\, e^{i 2\pi (k_x(t) x + k_y(t) y)}\, e^{i 2\pi \Delta f(x,y)\, t}\). The image is then
+      reconstructed with an inverse Fourier transform (with a smooth window to reduce ringing), as if there were no
+      off-resonance. Each update takes up to about a second for a \(128 \times 128\) matrix. Some things to try:</p>
+    <ol>
+      <li>Move the maximum off-resonance from negative to positive. Which way does the top of the object move?</li>
+      <li>Flip the phase encoding direction. What happens to the distortion? (Scans with both directions are used
+        to correct distortions.)</li>
+      <li>Swap the readout and phase encoding directions. Which direction is the image distorted in now? Why might
+        you choose one over the other?</li>
+      <li>Turn on the fat. How far does the fat ring shift, compared to the water?</li>
+      <li>Make the readout shorter (higher bandwidth) or use the \(64 \times 64\) matrix. How do \(\mathrm{BW}_\text{PE}\) and the
+        distortion change?</li>
+    </ol>
+    <div class="row">
+      <div class="controls" id="c1">
+        <div class="info" id="info1"></div>
+      </div>
+      <div class="plots">
+        <div class="plot third" id="pmap"></div>
+        <div class="plot third" id="pref"></div>
+        <div class="plot third" id="pepi"></div>
+        <div class="plot half" id="ptraj"></div>
+        <div class="plot half" id="ptime"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------
+// The phantom (same ellipses as Simulations/epi_distortions.py)
+// ---------------------------------------------------------------
+const NO = 128;   // size of the object grid (the Python script uses 256)
+
+// Sum of ellipsoids on an n x n grid, as in sigpy.sim.phantom: the grid runs from -1 to 1 in x and y (z = 0).
+// Each ellipsoid has an amplitude, a scale [x, y, z], an offset [x, y, z], and angles [phi, theta, psi] in degrees.
+function phantom(n, amps, scales, offsets, angles) {
+  const out = new Float64Array(n * n);
+  amps.forEach((amp, e) => {
+    const [phi, theta, psi] = angles[e].map(a => a * Math.PI / 180);
+    const cphi = Math.cos(phi), sphi = Math.sin(phi), cth = Math.cos(theta), sth = Math.sin(theta);
+    const cpsi = Math.cos(psi), spsi = Math.sin(psi);
+    // Rotation matrix (only the columns for x and y are needed, since z = 0)
+    const R = [[cpsi * cphi - cth * sphi * spsi, cpsi * sphi + cth * cphi * spsi],
+               [-spsi * cphi - cth * sphi * cpsi, -spsi * sphi + cth * cphi * cpsi],
+               [sth * sphi, -sth * cphi]];
+    for (let r = 0; r < n; r++) {
+      for (let c = 0; c < n; c++) {
+        const x = (c - n / 2) / n * 2, y = (r - n / 2) / n * 2;
+        let r2 = 0;
+        for (let d = 0; d < 3; d++) {
+          const u = (R[d][0] * x + R[d][1] * y - offsets[e][d]) / scales[e][d];
+          r2 += u * u;
+        }
+        if (r2 <= 1) out[r * n + c] += amp;
+      }
+    }
+  });
+  return out;
+}
+
+// Fat is the outer ring
+const fat = phantom(NO, [1.0, -1.0],
+  [[.6900, .920, .810], [.6624, .874, .780]],
+  [[0, 0, 0], [0, -.0184, 0]],
+  [[0, 0, 0], [0, 0, 0]]);
+
+// Water is everything inside
+const water = phantom(NO, [0.2, 1., 1.2, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1],
+  [[.6624, .874, .780], [.1100, .310, .220], [.1600, .410, .280], [.2100, .250, .410], [.0460, .046, .050],
+   [.0460, .046, .050], [.0460, .046, .050], [.0230, .023, .020], [.0230, .023, .020]],
+  [[0, -.0184, 0], [.22, 0, 0], [-.22, 0, 0], [0, .35, -.15], [0, .1, .25], [0, -.1, .25], [-.08, -.605, 0],
+   [0, -.606, 0], [.06, -.605, 0]],
+  [[0, 0, 0], [-18, 0, 10], [18, 0, 10], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+
+// Off-resonance map with a peak of 1: a smooth bump near one edge, minus its mean
+const offmap = new Float64Array(NO * NO);
+{
+  const x0 = 0.0, y0 = 0.4, wX = 0.2, wY = 0.3;
+  const g = linspace(-0.5, 0.5, NO);
+  for (let r = 0; r < NO; r++) {
+    for (let c = 0; c < NO; c++) {
+      const q = (g[c] - x0) ** 2 / wX ** 2 + (g[r] - y0) ** 2 / wY ** 2;
+      offmap[r * NO + c] = Math.exp(-q * q);
+    }
+  }
+  const mean = meanOf(offmap);
+  for (let i = 0; i < offmap.length; i++) offmap[i] -= mean;
+  const peak = maxOf(offmap);
+  for (let i = 0; i < offmap.length; i++) offmap[i] /= peak;
+}
+
+// Flip up/down, as in the Python script (so the bump is at the top of the displayed image)
+function flipud(a, n) {
+  const out = new Float64Array(n * n);
+  for (let r = 0; r < n; r++) out.set(a.subarray(r * n, (r + 1) * n), (n - 1 - r) * n);
+  return out;
+}
+const WATER = flipud(water, NO), FAT = flipud(fat, NO), OFFMAP = flipud(offmap, NO);
+
+// ---------------------------------------------------------------
+// The EPI trajectory
+// ---------------------------------------------------------------
+// N lines of N samples. Line j is read in time order: the readout goes forward on even lines and backward on odd
+// lines. Between lines there is a phase encoding blip of length Tpe. k is in cycles per FOV (integers), so the
+// samples land on a Cartesian grid and the image can be reconstructed with an FFT.
+//   pe_dir = -1: the phase encoding goes from +N/2 to -N/2 (as in the Python script); +1: the reverse
+//   swap = false: readout along x, phase encoding along y (as in the Python script); true: the reverse
+function epi_trajectory(N, Tread, Tpe, pe_dir, swap) {
+  const dt = Tread / N, esp = Tread + Tpe;
+  const kx = new Float64Array(N * N), ky = new Float64Array(N * N), t = new Float64Array(N * N);
+  for (let j = 0; j < N; j++) {
+    const k_pe = pe_dir < 0 ? N / 2 - 1 - j : j - N / 2;
+    for (let i = 0; i < N; i++) {
+      const n = j * N + i;
+      const k_read = j % 2 === 0 ? i - N / 2 : N / 2 - 1 - i;
+      kx[n] = swap ? k_pe : k_read;
+      ky[n] = swap ? k_read : k_pe;
+      t[n] = j * esp + i * dt;
+    }
+  }
+  return { kx, ky, t };
+}
+
+// ---------------------------------------------------------------
+// Signal equation: sum over every pixel, each with its own off-resonance
+// ---------------------------------------------------------------
+// s(t) = sum over pixels of  m * exp(i 2 pi (kx x + ky y)) * exp(i 2 pi df t)
+// Pixel positions x, y run from -1/2 to 1/2 (the FOV is 1). Returns k-space on an N x N grid (row = ky + N/2,
+// column = kx + N/2).
+function simulate_epi(traj, N, fmax, fat_on) {
+  // The list of spins: water at fmax * offmap, fat 440 Hz higher. Empty pixels are skipped.
+  const X = [], Y = [], M = [], F = [];
+  for (let r = 0; r < NO; r++) {
+    for (let c = 0; c < NO; c++) {
+      const p = r * NO + c, x = (c - NO / 2) / NO, y = (r - NO / 2) / NO;
+      if (WATER[p] !== 0) { X.push(x); Y.push(y); M.push(WATER[p]); F.push(fmax * OFFMAP[p]); }
+      if (fat_on && FAT[p] !== 0) { X.push(x); Y.push(y); M.push(FAT[p]); F.push(fmax * OFFMAP[p] + 440); }
+    }
+  }
+
+  const re = new Float64Array(N * N), im = new Float64Array(N * N);
+  const lr = new Float64Array(N), li = new Float64Array(N);   // one line of samples
+  for (let j = 0; j < N; j++) {
+    lr.fill(0); li.fill(0);
+    // First sample of the line, and the change from one sample to the next (only the readout direction changes)
+    const n0 = j * N, kx0 = traj.kx[n0], ky0 = traj.ky[n0], t0 = traj.t[n0];
+    const dkx = traj.kx[n0 + 1] - kx0, dky = traj.ky[n0 + 1] - ky0, dt = traj.t[n0 + 1] - t0;
+    for (let p = 0; p < X.length; p++) {
+      // Along a line, k and t both change by a fixed step, so the phase of each spin grows by a fixed angle.
+      // Start with the phase of the first sample and rotate by that angle for each next sample.
+      const phase = 2 * Math.PI * (kx0 * X[p] + ky0 * Y[p] + F[p] * t0);
+      const step = 2 * Math.PI * (dkx * X[p] + dky * Y[p] + F[p] * dt);
+      let cr = M[p] * Math.cos(phase), ci = M[p] * Math.sin(phase);
+      const wr = Math.cos(step), wi = Math.sin(step);
+      for (let i = 0; i < N; i++) {
+        lr[i] += cr; li[i] += ci;
+        const nr = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = nr;
+      }
+    }
+    // Put the line in its place in k-space
+    for (let i = 0; i < N; i++) {
+      const k = (traj.ky[n0 + i] + N / 2) * N + traj.kx[n0 + i] + N / 2;
+      re[k] = lr[i]; im[k] = li[i];
+    }
+  }
+  return { re, im };
+}
+
+// Without off-resonance the signal is just the Fourier transform of the object, so the reference k-space is an
+// FFT of the object, cropped to N x N.
+function reference_kspace(N, fat_on) {
+  const re = new Float64Array(NO * NO), im = new Float64Array(NO * NO);
+  for (let i = 0; i < NO * NO; i++) re[i] = WATER[i] + (fat_on ? FAT[i] : 0);
+  // An inverse FFT, since the signal uses exp(+i 2 pi k x) (scaled by NO*NO to make it a plain sum)
+  const k = fft2c(re, im, NO, NO, true);
+  const out = { re: new Float64Array(N * N), im: new Float64Array(N * N) }, o = (NO - N) / 2;
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      out.re[r * N + c] = k.re[(r + o) * NO + c + o] * NO * NO;
+      out.im[r * N + c] = k.im[(r + o) * NO + c + o] * NO * NO;
+    }
+  }
+  return out;
+}
+
+// Reconstruction: a smooth (Fermi) window to reduce ringing, then a Fourier transform. Returns the magnitude.
+function recon(k, N) {
+  const re = Float64Array.from(k.re), im = Float64Array.from(k.im);
+  const fr = 0.9 * N / 2, fw = 0.1 * N / 2;
+  const fermi = kr => 1 / (1 + Math.exp((Math.abs(kr) - fr) / fw));
+  for (let r = 0; r < N; r++) {
+    for (let c = 0; c < N; c++) {
+      const w = fermi(c - N / 2) * fermi(r - N / 2);
+      re[r * N + c] *= w; im[r * N + c] *= w;
+    }
+  }
+  const img = fft2c(re, im, N, N, false);   // forward FFT undoes the exp(+i 2 pi k x) of the signal
+  const mag = new Float64Array(N * N);
+  for (let i = 0; i < N * N; i++) mag[i] = Math.hypot(img.re[i], img.im[i]);
+  return mag;
+}
+
+// ---------------------------------------------------------------
+// Controls and plots
+// ---------------------------------------------------------------
+// matplotlib's "Spectral" colormap, as used in the Python script
+const SPECTRAL = ['#9e0142', '#d53e4f', '#f46d43', '#fdae61', '#fee08b', '#ffffbf', '#e6f598', '#abdda4', '#66c2a5', '#3288bd', '#5e4fa2']
+  .map((c, i, a) => [i / (a.length - 1), c]);
+
+const c1 = {};
+const slow = { live: false };   // these update when the slider is released
+c1.fmax  = addSlider('c1', { label: 'Maximum off-resonance [Hz]', min: -200, max: 200, step: 10, value: 100, ...slow }, update);
+c1.N     = addSelect('c1', { label: 'Matrix size', options: [[64, '64 x 64'], [128, '128 x 128']], value: 128 }, update);
+c1.Tread = addSlider('c1', { label: 'Readout time per line \\(T_\\text{read}\\) [ms]', min: 0.2, max: 2, step: 0.05, value: 1, ...slow }, update);
+c1.Tpe   = addSlider('c1', { label: 'Phase encoding blip \\(T_\\text{blip}\\) [ms]', min: 0.05, max: 0.5, step: 0.05, value: 0.1, ...slow }, update);
+c1.swap  = addToggle('c1', { label: 'Swap: readout along y, phase encoding along x', value: false }, update);
+c1.dir   = addToggle('c1', { label: 'Flip the phase encoding direction', value: false }, update);
+c1.fat   = addToggle('c1', { label: 'Include fat (440 Hz)', value: false }, update);
+c1.play  = addButton('c1', 'Sweep the off-resonance', toggle_sweep);
+$('c1').appendChild($('info1'));   // keep the text below the controls
+
+function update() {
+  const N = +c1.N.value, Tread = c1.Tread.value * 1e-3, Tpe = c1.Tpe.value * 1e-3;
+  const fmax = +c1.fmax.value, pe_dir = c1.dir.checked ? 1 : -1, fat_on = c1.fat.checked, swap = c1.swap.checked;
+  const traj = epi_trajectory(N, Tread, Tpe, pe_dir, swap);
+  const read_axis = swap ? 'y' : 'x', pe_axis = swap ? 'x' : 'y';
+
+  // Images
+  const ref = recon(reference_kspace(N, fat_on), N);
+  const epi = recon(simulate_epi(traj, N, fmax, fat_on), N);
+  const zmax = maxOf(ref);
+  const fmap = OFFMAP.map(v => v * fmax);
+  showImage('pmap', fmap, NO, NO, { title: 'Off-resonance [Hz]', zmin: -200, zmax: 200, colorscale: SPECTRAL, colorbar: 'Hz' });
+  showImage('pref', ref, N, N, { title: 'Without off-resonance', zmin: 0, zmax });
+  showImage('pepi', epi, N, N, { title: 'EPI image', zmin: 0, zmax });
+
+  // Trajectory: kx vs ky with each sample colored by the time it is collected, and kx, ky vs time
+  const t_ms = Array.from(traj.t, v => v * 1e3);
+  // Plotly draws a 2D line in one color, so the line is cut into NSEG pieces, each colored by its time.
+  // Each piece starts at the last point of the previous one so the line has no gaps.
+  const NSEG = 64, n = traj.t.length, t_end = t_ms[n - 1];
+  const pieces = [];
+  for (let s = 0; s < NSEG; s++) {
+    const a = Math.floor(s * (n - 1) / NSEG), b = Math.floor((s + 1) * (n - 1) / NSEG);
+    pieces.push(line(traj.kx.slice(a, b + 1), traj.ky.slice(a, b + 1), '',
+      { type: 'scattergl', showlegend: false, hoverinfo: 'skip', line: { width: 1.5, color: darkSpectral(t_ms[a] / t_end) } }));
+  }
+  // An invisible marker trace that only draws the colorbar
+  const colorscale = DARK_SPECTRAL.map((c, i) => [i / (DARK_SPECTRAL.length - 1), `rgb(${c})`]);
+  pieces.push({ x: [traj.kx[0]], y: [traj.ky[0]], type: 'scatter', mode: 'markers', showlegend: false, hoverinfo: 'skip',
+                marker: { size: 0.1, opacity: 0, color: [0], cmin: 0, cmax: t_end, colorscale, showscale: true,
+                          colorbar: { title: 'Time [ms]' } } });
+  plot('ptraj', pieces,
+       { title: 'k-space trajectory (colored by time)', xaxis: { title: 'k<sub>x</sub> [cycles/FOV]' },
+         yaxis: { title: 'k<sub>y</sub> [cycles/FOV]', scaleanchor: 'x' }, margin: { l: 60, r: 20, t: 50, b: 50 } });
+  plot('ptime', [line(t_ms, traj.kx, 'k<sub>x</sub>', { type: 'scattergl', line: { color: '#1f4fbf', width: 1 } }),
+                 line(t_ms, traj.ky, 'k<sub>y</sub>', { type: 'scattergl', line: { color: '#c5050c', width: 2 } })],
+       { title: 'k-space vs time', xaxis: { title: 'Time [ms]' }, yaxis: { title: 'k [cycles/FOV]' } });
+
+  const esp = Tread + Tpe, bw_pe = 1 / (N * esp);
+  $('info1').textContent =
+    `Echo spacing ESP = ${(esp * 1e3).toFixed(2)} ms\n` +
+    `Total readout = ${(N * esp * 1e3).toFixed(1)} ms\n` +
+    `BW per pixel:\n  readout (${read_axis}) = ${(1 / Tread).toFixed(0)} Hz\n  phase enc. (${pe_axis}) = ${bw_pe.toFixed(2)} Hz\n` +
+    `Shift at the peak = ${(fmax / bw_pe).toFixed(1)} pixels\n` +
+    (fat_on ? `Fat shift = ${(440 / bw_pe).toFixed(1)} pixels` : '');
+}
+
+// Step the off-resonance from -200 to 200 Hz (like the movie the Python script makes)
+let sweeping = false;
+function toggle_sweep() {
+  sweeping = !sweeping;
+  c1.play.textContent = sweeping ? 'Stop' : 'Sweep the off-resonance';
+  if (sweeping) sweep_step();
+}
+function sweep_step() {
+  if (!sweeping) return;
+  let f = +c1.fmax.value + 10;
+  if (f > 200) f = -200;
+  c1.fmax.value = f;
+  c1.fmax.showValue();
+  update();
+  setTimeout(() => requestAnimationFrame(sweep_step), 0);   // let the browser draw before the next step
+}
+
+update();
+</script>
+</body>
+</html>
