@@ -10,8 +10,10 @@ plots and [KaTeX](https://katex.org/) to typeset the equations. The variational 
 | Page | Notebook |
 | --- | --- |
 | [bloch_solvers.html](bloch_solvers.html) | [Intro_MRI_Bloch_Solvers.ipynb](../NoteBooks/Intro_MRI_Bloch_Solvers.ipynb) |
+| [rf_excitation.html](rf_excitation.html) | none (based on MATLAB precession animations) |
 | [spoiled_gradient_echo.html](spoiled_gradient_echo.html) | [Spoiled_Gradient_Echo.ipynb](../NoteBooks/Spoiled_Gradient_Echo.ipynb) |
 | [spin_echo.html](spin_echo.html) | [Spin_Echo.ipynb](../NoteBooks/Spin_Echo.ipynb) |
+| [echo_formation_3d.html](echo_formation_3d.html) | none (based on a MATLAB spin echo animation) |
 | [weighted_images.html](weighted_images.html) * | [BasicWeightedImages.ipynb](../NoteBooks/BasicWeightedImages.ipynb) |
 | [selective_rf.html](selective_rf.html) | [Selective_RF_Excitation.ipynb](../NoteBooks/Selective_RF_Excitation.ipynb) |
 | [cartesian_sampling.html](cartesian_sampling.html) | [Simulated_Sampling.ipynb](../NoteBooks/Simulated_Sampling.ipynb) |
@@ -25,7 +27,7 @@ plots and [KaTeX](https://katex.org/) to typeset the equations. The variational 
 ## Data files
 
 Three pages use data that is too large to generate in the browser: the BrainWeb digital phantom, raw k-space from
-real scans, and 8 channel k-space with coil sensitivity maps. Create the files once with the same packages the
+real scans, and 8-channel k-space with coil sensitivity maps. Create the files once with the same packages the
 notebooks use (numpy and h5py):
 
 ```bash

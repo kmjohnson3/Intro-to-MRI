@@ -24,34 +24,42 @@
   <div class="cards">
     <a class="card" href="bloch_solvers.html">
       <h3>1. Bloch equation solvers</h3>
-      <p>Simulate RF excitation with a Runge-Kutta solver, and a 90&deg;&ndash;180&deg; experiment with an event based (nutation) solver.</p>
+      <p>Simulate RF excitation with a Runge-Kutta solver, and a 90&deg;&ndash;180&deg; experiment with an event-based (nutation) solver.</p>
+    </a>
+    <a class="card" href="rf_excitation.html">
+      <h3>2. RF excitation</h3>
+      <p>Watch an RF pulse tip the magnetization in 3D, in the lab and rotating frames, with an optional set of individual spins.</p>
     </a>
     <a class="card" href="spoiled_gradient_echo.html">
-      <h3>2. Spoiled gradient echo</h3>
+      <h3>3. Spoiled gradient echo</h3>
       <p>Approach to steady state, signal vs. \(T_1\), and choosing the flip angle (Ernst angle).</p>
     </a>
     <a class="card" href="spin_echo.html">
-      <h3>3. Spin echo</h3>
+      <h3>4. Spin Echo [2D]</h3>
       <p>Refocusing with a 180&deg; pulse, for one frequency and for a spread of frequencies (\(T_2\) vs. \(T_2^*\)).</p>
     </a>
+    <a class="card" href="echo_formation_3d.html">
+      <h3>5. Echo Formation [3D]</h3>
+      <p>Animate a spread of spins in 3D through a spin echo, and add a third pulse to form a stimulated echo.</p>
+    </a>
     <a class="card" href="weighted_images.html">
-      <h3>4. Basic contrast images</h3>
-      <p>\(T_1\), \(T_2\) and proton density weighted images of a digital brain phantom with gradient and spin echoes.*</p>
+      <h3>6. Basic contrast images</h3>
+      <p>\(T_1\), \(T_2\) and proton-density-weighted images of a digital brain phantom with gradient and spin echoes.*</p>
     </a>
   </div>
 
   <h2>Spatial encoding and reconstruction</h2>
   <div class="cards">
     <a class="card" href="selective_rf.html">
-      <h3>5. Spatially selective RF</h3>
-      <p>Sinc pulses, time bandwidth product, slice select gradients and rephasing.</p>
+      <h3>7. Spatially selective RF</h3>
+      <p>Sinc pulses, time-bandwidth product, slice-select gradients and rephasing.</p>
     </a>
     <a class="card" href="cartesian_sampling.html">
-      <h3>6. Cartesian sampling</h3>
-      <p>Design readout and phase encode gradients, and see how bandwidth, \(k_\text{max}\) and \(\Delta k\) change the image.</p>
+      <h3>8. Cartesian sampling</h3>
+      <p>Design readout and phase-encode gradients, and see how bandwidth, \(k_\text{max}\) and \(\Delta k\) change the image.</p>
     </a>
     <a class="card" href="recon_real_data.html">
-      <h3>7. Reconstruction of real data</h3>
+      <h3>9. Reconstruction of real data</h3>
       <p>Undersample and window raw k-space from five clinical brain scans. Can you tell which scan is which?*</p>
     </a>
   </div>
@@ -59,7 +67,7 @@
   <h2>Hardware</h2>
   <div class="cards">
     <a class="card" href="field_generation.html">
-      <h3>8. Magnetic field generation</h3>
+      <h3>10. Magnetic field generation</h3>
       <p>Biot&ndash;Savart fields from loops of wire: \(B_0\) and \(G_z\) coils, and saddle coils for \(G_x\).</p>
     </a>
   </div>
@@ -67,11 +75,11 @@
   <h2>Advanced reconstruction</h2>
   <div class="cards">
     <a class="card" href="constrained_recon.html">
-      <h3>9. Constrained reconstruction</h3>
-      <p>Iterative SENSE and compressed sensing of 8 channel data: L1/L2 regularization with wavelet and edge transforms.*</p>
+      <h3>11. Constrained reconstruction</h3>
+      <p>Iterative SENSE and compressed sensing of 8-channel data: L1/L2 regularization with wavelet and edge transforms.*</p>
     </a>
     <a class="card" href="varnet.html">
-      <h3>10. Variational network</h3>
+      <h3>12. Variational network</h3>
       <p>Train a small unrolled neural network to reconstruct undersampled data, in the browser (uses TensorFlow.js).</p>
     </a>
   </div>

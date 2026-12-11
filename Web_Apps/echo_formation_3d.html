@@ -1,0 +1,277 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Echo Formation [3D]</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Echo Formation [3D]</h1>
+</header>
+<main>
+  <p>This animation follows a set of isochromats (spins with the same frequency), with a spread of frequencies, through a spin
+    echo in the rotating frame. An isochromat represents a group of spins with the same frequency, arising from a local magnetic
+    field. In this example, the distribution of frequencies is uniform; in real life, it would follow a distribution governed by
+    the field inhomogeneity. There is no stochastic relaxation in this simulation, so the spins are always of unit length. Each
+    colored arrow is an isochromat, colored by its frequency, and the black arrow is their average, the net magnetization. The
+    black line traces the tip of the net magnetization.</p>
+  <ol>
+    <li><b>Excitation:</b> a rotation about \(x\) tips the spins from \(z\) into the transverse plane.</li>
+    <li><b>Dephasing:</b> each spin precesses at its own frequency, so the spins fan out and the net
+      magnetization shrinks.</li>
+    <li><b>Refocusing:</b> a rotation about \(y\) (or \(x\)) flips the fan over, so the spins that were ahead are now behind.</li>
+    <li><b>Rephasing:</b> the spins keep precessing at the same frequencies and line up again: the spin echo, at the
+      same time after the refocusing pulse as the dephasing took.</li>
+  </ol>
+  <p>With a <b>third pulse</b>, the spins form several echoes after it (labeled in the signal plot, for a time
+    \(\tau_1\) between the first and second pulses and \(\tau_2\) between the second and third pulses):</p>
+  <ul>
+    <li><b>SE:</b> the spin echo from the first two pulses, \(\tau_1\) after the second pulse (before the third pulse when \(\tau_2 \ge \tau_1\))</li>
+    <li><b>STE:</b> the stimulated echo, \(\tau_1\) after the third pulse. The second pulse stores part of the dephased
+      magnetization along \(z\), and the third pulse brings it back.</li>
+    <li><b>DE:</b> the first spin echo refocused again by the third pulse, \(\tau_2 - \tau_1\) after it</li>
+    <li><b>SE<sub>23</sub></b> and <b>SE<sub>13</sub></b>: the signal from the second or first pulse refocused by the third
+      pulse, \(\tau_2\) and \(\tau_1 + \tau_2\) after it</li>
+  </ul>
+  <p class="note">The RF pulses are drawn slowly (several frames each) so the rotation can be followed; relaxation
+    is not included. One frame is one time step.</p>
+
+  <section class="demo">
+    <h2>Spins during a spin echo</h2>
+    <p><b>Things to try:</b> set the refocusing flip angle to \(90^\circ\). Is there still an echo, and how big is it?
+      Change the refocusing axis from \(y\) to \(x\). Where does the echo point now?
+      Add a third pulse with all three flip angles at \(90^\circ\) and find the stimulated echo. How big is it
+      compared with the spin echo?</p>
+    <div class="row">
+      <div class="controls" id="c1"></div>
+      <div class="plots">
+        <div class="plot" id="p3d" style="height: 460px"></div>
+        <div class="plot" id="psig" style="height: 280px"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------
+// Simulation: one rotation per time step (as in precseccion_plots_spin_echo.m)
+// ---------------------------------------------------------------
+// Rotation about x by alpha degrees (the excitation tips +z toward +y)
+function rot_x(m, alpha) {
+  const c = Math.cos(alpha * Math.PI / 180), s = Math.sin(alpha * Math.PI / 180);
+  return [m[0], c * m[1] + s * m[2], -s * m[1] + c * m[2]];
+}
+// Rotation about y by alpha degrees
+function rot_y(m, alpha) {
+  const c = Math.cos(alpha * Math.PI / 180), s = Math.sin(alpha * Math.PI / 180);
+  return [c * m[0] + s * m[2], m[1], -s * m[0] + c * m[2]];
+}
+// Precession about z by alpha degrees
+function rot_z(m, alpha) {
+  const c = Math.cos(alpha * Math.PI / 180), s = Math.sin(alpha * Math.PI / 180);
+  return [c * m[0] + s * m[1], -s * m[0] + c * m[1], m[2]];
+}
+
+// Returns the event timing and M[spin][frame] = [mx, my, mz]; the last "spin" is the average.
+// Options: an optional third pulse (flip3 about axis3) TM steps after the second pulse.
+function simulate({ N, dp, T, flip90, flip180, axis180, third, flip3, axis3, TM, T90 = 6, T180 = 12 }) {
+  // Spin frequencies in degrees per step: the outermost spins turn dp cycles (360*dp degrees) every 100 steps
+  const freqs = Array.from({ length: N }, (_, n) => (N === 1 ? 0 : -360 * dp + 720 * dp * n / (N - 1)) / 100);
+  const rot = { x: rot_x, y: rot_y };
+  // Time after the last pulse: long enough to see every echo
+  const after = third ? T + TM + 20 : 2 * T;
+  const M = freqs.map(f => {
+    let m = [0, 0, 1];
+    const out = [m];
+    for (let k = 0; k < T90; k++)  out.push(m = rot_x(m, flip90 / T90));               // excitation
+    for (let k = 0; k < T; k++)    out.push(m = rot_z(m, f));                          // dephasing
+    for (let k = 0; k < T180; k++) out.push(m = rot[axis180](m, flip180 / T180));      // refocusing
+    if (third) {
+      for (let k = 0; k < TM; k++)   out.push(m = rot_z(m, f));                        // free precession
+      for (let k = 0; k < T180; k++) out.push(m = rot[axis3](m, flip3 / T180));        // third pulse
+    }
+    for (let k = 0; k < after; k++) out.push(m = rot_z(m, f));                         // rephasing
+    return out;
+  });
+  const nf = M[0].length;
+  M.push(Array.from({ length: nf }, (_, k) => [0, 1, 2].map(q => M.slice(0, N).reduce((a, s) => a + s[k][q], 0) / N)));
+
+  // Pulse times and the expected echoes. Spins don't precess during the pulses, so only the free precession
+  // times count: an echo forms when the dephasing before a pulse is undone after it.
+  const t2 = T90 + T + T180;                       // end of the second pulse
+  const pulses = [[0, T90], [T90 + T, t2]];
+  const echoes = [];
+  if (!third || T <= TM) echoes.push({ t: t2 + T, text: 'SE' });
+  if (third) {
+    const t3 = t2 + TM + T180;                     // end of the third pulse
+    pulses.push([t2 + TM, t3]);
+    echoes.push({ t: t3 + T, text: 'STE' });                         // stimulated echo
+    if (TM > T) echoes.push({ t: t3 + TM - T, text: 'DE' });         // the first spin echo, refocused again
+    echoes.push({ t: t3 + TM, text: 'SE<sub>23</sub>' });            // pulse 2's signal refocused by pulse 3
+    echoes.push({ t: t3 + T + TM, text: 'SE<sub>13</sub>' });        // pulse 1's signal refocused by pulse 3
+  }
+  return { N, M, nf, pulses, echoes };
+}
+
+// ---------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------
+// MATLAB's jet colormap, x in [0, 1]
+function jet(x) {
+  const c = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
+  return `rgb(${c(1.5 - Math.abs(4 * x - 3))},${c(1.5 - Math.abs(4 * x - 2))},${c(1.5 - Math.abs(4 * x - 1))})`;
+}
+
+// A solid 3D arrow from the origin to v: a cylinder (the stem) and a cone (the head).
+// Adds its vertices, colors and triangles to mesh (a Plotly mesh3d trace).
+function add_arrow(mesh, v, stemRadius, headLength, headRadius, color) {
+  const L = Math.hypot(...v); if (L < 1e-6) return;
+  const d = v.map(c => c / L);
+  // two unit vectors u, w perpendicular to the arrow
+  const a = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  let u = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]];
+  const un = Math.hypot(...u); u = u.map(c => c / un);
+  const w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const h = Math.min(headLength, 0.5 * L), s = L - h;     // short arrows get a shorter head
+  const S = 12;                                          // sides around the circle
+  const point = (p) => { mesh.x.push(p[0]); mesh.y.push(p[1]); mesh.z.push(p[2]); mesh.vertexcolor.push(color); return mesh.x.length - 1; };
+  // a circle of S points of radius r, at distance t along the arrow
+  const ring = (t, r) => Array.from({ length: S }, (_, k) => {
+    const cs = r * Math.cos(2 * Math.PI * k / S), sn = r * Math.sin(2 * Math.PI * k / S);
+    return point([0, 1, 2].map(q => t * d[q] + cs * u[q] + sn * w[q]));
+  });
+  const tri = (i, j, k) => { mesh.i.push(i); mesh.j.push(j); mesh.k.push(k); };
+  const bottom = ring(0, stemRadius), top = ring(s, stemRadius), base = ring(s, headRadius);
+  const c0 = point([0, 0, 0]), cb = point(d.map(c => s * c)), tip = point(v);
+  for (let k = 0; k < S; k++) {
+    const k1 = (k + 1) % S;
+    tri(bottom[k], bottom[k1], top[k]); tri(top[k], bottom[k1], top[k1]);   // stem side
+    tri(c0, bottom[k1], bottom[k]);                                         // stem end cap
+    tri(cb, base[k], base[k1]);                                             // underside of the head
+    tri(base[k], tip, base[k1]);                                            // cone side
+  }
+}
+
+const new_mesh = (opacity) => ({ type: 'mesh3d', x: [], y: [], z: [], i: [], j: [], k: [], vertexcolor: [], opacity,
+                                 flatshading: false, hoverinfo: 'skip', lighting: { ambient: 0.6, diffuse: 0.6, specular: 0.2 } });
+
+function draw_3d(sim, frame) {
+  const N = sim.N;
+  const spins = new_mesh(0.6);
+  for (let n = 0; n < N; n++)
+    add_arrow(spins, sim.M[n][frame].map(v => 0.8 * v), 0.02, 0.12, 0.05, jet(N === 1 ? 0.5 : n / (N - 1)));
+  const netArrow = new_mesh(1);
+  add_arrow(netArrow, sim.M[N][frame], 0.035, 0.15, 0.08, 'black');
+  const path = sim.M[N].slice(0, frame + 1);
+  const axisLine = (p) => ({ type: 'scatter3d', mode: 'lines', x: [0, p[0]], y: [0, p[1]], z: [0, p[2]],
+                            line: { color: 'gray', width: 2, dash: 'dot' }, hoverinfo: 'skip' });
+  const ax = (t) => ({ title: t, range: [-1, 1], showbackground: false, zeroline: false });
+  plot('p3d', [
+    axisLine([1, 0, 0]), axisLine([0, 1, 0]), axisLine([0, 0, 1]),
+    spins, netArrow,
+    { type: 'scatter3d', mode: 'lines', x: path.map(p => p[0]), y: path.map(p => p[1]), z: path.map(p => p[2]),
+      line: { color: 'black', width: 2 }, hoverinfo: 'skip' },
+  ], { title: `Frame ${frame} of ${sim.nf - 1}`, showlegend: false, margin: { l: 0, r: 0, t: 40, b: 0 },
+       uirevision: 'keep',                    // keep the user's camera while animating
+       scene: { xaxis: ax('X'), yaxis: ax('Y'), zaxis: ax('Z'), aspectmode: 'cube',
+                camera: { eye: { x: 1.25, y: 1.25, z: 1.25 } } } });
+}
+
+function draw_signal(sim, showSpins) {
+  const N = sim.N;
+  const t = Array.from({ length: sim.nf }, (_, k) => k);
+  const net = sim.M[N];
+  const traces = [];
+  if (showSpins) {
+    const step = Math.max(1, Math.round(N / 25));   // a few individual spins, colored as in the 3D view
+    for (let n = 0; n < N; n += step)
+      traces.push(line(t, sim.M[n].map(m => m[0]), '', { showlegend: false, hoverinfo: 'skip',
+        line: { color: jet(N === 1 ? 0.5 : n / (N - 1)), width: 1 }, opacity: 0.4 }));
+  }
+  traces.push(line(t, net.map(m => m[0]), 'M<sub>x</sub>', { line: { color: '#1f77b4' } }));
+  traces.push(line(t, net.map(m => m[1]), 'M<sub>y</sub>', { line: { color: '#e377c2' } }));
+  traces.push(line(t, net.map(m => Math.hypot(m[0], m[1])), '|M<sub>xy</sub>|', { line: { color: 'black', width: 3 } }));
+  const shapes = [{ type: 'line', x0: 0, x1: 0, yref: 'paper', y0: 0, y1: 1, line: { color: 'red', width: 2 } }];
+  for (const [a, b] of sim.pulses)
+    shapes.push({ type: 'rect', x0: a, x1: b, yref: 'paper', y0: 0, y1: 1, fillcolor: 'orange', opacity: 0.25, line: { width: 0 } });
+  // A dashed line at each expected echo, with a boxed label inside the top of the plot
+  const echoes = sim.echoes.slice().sort((p, q) => p.t - q.t);
+  for (const e of echoes)
+    shapes.push({ type: 'line', x0: e.t, x1: e.t, yref: 'paper', y0: 0, y1: 1, line: { color: '#2e7d32', width: 1.5, dash: 'dash' } });
+  plot('psig', traces, { title: 'Net magnetization (orange: RF pulses)', shapes, margin: { l: 60, r: 20, t: 40, b: 45 },
+    legend: { x: 1, xanchor: 'right', y: 0, yanchor: 'bottom', bgcolor: 'rgba(255,255,255,0.8)' },
+    xaxis: { title: 'Time step' }, yaxis: { title: 'M / M<sub>0</sub>', range: [-1.05, 1.05] },
+    annotations: echoes.map((e, n) => ({ x: e.t, yref: 'paper', y: n % 2 ? 0.84 : 0.98, yanchor: 'top', showarrow: false,
+      text: `<b>${e.text}</b>`, font: { color: '#2e7d32', size: 13 },
+      bgcolor: 'white', bordercolor: '#2e7d32', borderwidth: 1, borderpad: 2 })) });
+}
+
+// ---------------------------------------------------------------
+// Controls and animation
+// ---------------------------------------------------------------
+const c = {};
+c.flip90  = addSlider('c1', { label: 'Excitation flip angle [deg]', min: 0, max: 180, step: 5, value: 90 }, rebuild);
+c.flip180 = addSlider('c1', { label: 'Refocusing flip angle [deg]', min: 0, max: 180, step: 5, value: 180 }, rebuild);
+c.axis    = addSelect('c1', { label: 'Refocusing axis', options: [['y', 'y'], ['x', 'x']], value: 'y' }, rebuild);
+c.T       = addSlider('c1', { label: 'Time from 1st to 2nd pulse [steps]', min: 20, max: 300, step: 1, value: 100 }, rebuild);
+c.third   = addToggle('c1', { label: 'Add a third pulse', value: false }, rebuild);
+c.flip3   = addSlider('c1', { label: 'Third pulse flip angle [deg]', min: 0, max: 360, step: 5, value: 90 }, rebuild);
+c.axis3   = addSelect('c1', { label: 'Third pulse axis', options: [['y', 'y'], ['x', 'x']], value: 'y' }, rebuild);
+c.TM      = addSlider('c1', { label: 'Time from 2nd to 3rd pulse [steps]', min: 20, max: 600, step: 1, value: 150 }, rebuild);
+c.dp      = addSlider('c1', { label: 'Frequency spread [cycles per 100 steps]', min: 0, max: 4, step: 0.05, value: 0.5 }, rebuild);
+c.N       = addSlider('c1', { label: 'Number of spins', min: 1, max: 300, step: 1, value: 25 }, rebuild);
+c.spins   = addToggle('c1', { label: 'Show individual spins in the signal plot', value: false }, rebuild);
+c.speed   = addSlider('c1', { label: 'Speed [steps per frame]', min: 1, max: 10, step: 1, value: 2 });
+c.frame   = addSlider('c1', { label: 'Time step', min: 0, max: 1, step: 1, value: 0 }, () => { stop(); show(); });
+const play = addButton('c1', 'Play', () => (timer ? stop() : start()));
+
+let sim, timer = null;
+
+function rebuild() {
+  sim = simulate({ N: Math.round(+c.N.value), dp: +c.dp.value, T: +c.T.value, flip90: +c.flip90.value,
+                   flip180: +c.flip180.value, axis180: c.axis.value, third: c.third.checked,
+                   flip3: +c.flip3.value, axis3: c.axis3.value, TM: +c.TM.value });
+  for (const el of [c.flip3, c.axis3, c.TM]) el.disabled = !c.third.checked;
+  c.frame.max = sim.nf - 1;
+  if (+c.frame.value > sim.nf - 1) c.frame.value = sim.nf - 1;
+  draw_signal(sim, c.spins.checked);
+  show();
+}
+
+function show() {
+  const f = Math.min(Math.round(+c.frame.value), sim.nf - 1);
+  c.frame.showValue();
+  draw_3d(sim, f);
+  Plotly.relayout('psig', { 'shapes[0].x0': f, 'shapes[0].x1': f });
+}
+
+function start() {
+  if (+c.frame.value >= sim.nf - 1) c.frame.value = 0;
+  play.textContent = 'Pause';
+  const tick = () => {
+    const f = Math.min(+c.frame.value + +c.speed.value, sim.nf - 1);
+    c.frame.value = f;
+    show();
+    if (f >= sim.nf - 1) stop(); else timer = requestAnimationFrame(tick);
+  };
+  timer = requestAnimationFrame(tick);
+}
+
+function stop() {
+  if (timer) cancelAnimationFrame(timer);
+  timer = null;
+  play.textContent = 'Play';
+}
+
+rebuild();
+</script>
+</body>
+</html>
