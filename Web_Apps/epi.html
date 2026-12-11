@@ -34,12 +34,15 @@
 
   <section class="demo">
     <h2>EPI simulation</h2>
-    <p>The water and fat phantom is on a \(128 \times 128\) grid, and the off-resonance is a smooth bump near the top
-      of the object (scaled by the maximum off-resonance). The signal of every sample is computed by summing over all
-      pixels, each with its own off-resonance phase:
+    <p>The phantom is made of water and fat, and the off-resonance is a smooth bump near the top of the object (scaled
+      by the maximum off-resonance). The phantom is a grid of spins, and the signal of every sample is computed by
+      summing over all of them, each with its own off-resonance phase:
       \(s(t) = \sum_{x,y} m(x,y)\, e^{i 2\pi (k_x(t) x + k_y(t) y)}\, e^{i 2\pi \Delta f(x,y)\, t}\). The image is then
       reconstructed with an inverse Fourier transform (with a smooth window to reduce ringing), as if there were no
-      off-resonance. Each update takes up to about a second for a \(128 \times 128\) matrix. Some things to try:</p>
+      off-resonance. A real object is continuous, so the simulation uses at least 4 spins per image pixel along the
+      phase encoding direction, where the object is stretched and squeezed. (With one spin per pixel, spins that shift
+      by part of a pixel leave gaps that show up as lines a real scan would not have.) Each update takes about
+      1.5&nbsp;seconds for a \(128 \times 128\) matrix. Some things to try:</p>
     <ol>
       <li>Move the maximum off-resonance from negative to positive. Which way does the top of the object move?</li>
       <li>Flip the phase encoding direction. What happens to the distortion? (Scans with both directions are used
@@ -47,7 +50,7 @@
       <li>Swap the readout and phase encoding directions. Which direction is the image distorted in now? Why might
         you choose one over the other?</li>
       <li>Turn on the fat. How far does the fat ring shift, compared to the water?</li>
-      <li>Make the readout shorter (higher bandwidth) or use the \(64 \times 64\) matrix. How do \(\mathrm{BW}_\text{PE}\) and the
+      <li>Make the readout shorter (higher bandwidth) or change the matrix size. How do \(\mathrm{BW}_\text{PE}\) and the
         distortion change?</li>
     </ol>
     <div class="row">
@@ -69,12 +72,12 @@
 // ---------------------------------------------------------------
 // The phantom (same ellipses as Simulations/epi_distortions.py)
 // ---------------------------------------------------------------
-const NO = 128;   // size of the object grid (the Python script uses 256)
+const NO = 128;   // size of the off-resonance map display, and the smallest grid of spins
 
-// Sum of ellipsoids on an n x n grid, as in sigpy.sim.phantom: the grid runs from -1 to 1 in x and y (z = 0).
+// Sum of ellipsoids on an nx x ny grid, as in sigpy.sim.phantom: the grid runs from -1 to 1 in x and y (z = 0).
 // Each ellipsoid has an amplitude, a scale [x, y, z], an offset [x, y, z], and angles [phi, theta, psi] in degrees.
-function phantom(n, amps, scales, offsets, angles) {
-  const out = new Float64Array(n * n);
+function phantom(nx, ny, amps, scales, offsets, angles) {
+  const out = new Float64Array(nx * ny);
   amps.forEach((amp, e) => {
     const [phi, theta, psi] = angles[e].map(a => a * Math.PI / 180);
     const cphi = Math.cos(phi), sphi = Math.sin(phi), cth = Math.cos(theta), sth = Math.sin(theta);
@@ -83,59 +86,76 @@ function phantom(n, amps, scales, offsets, angles) {
     const R = [[cpsi * cphi - cth * sphi * spsi, cpsi * sphi + cth * cphi * spsi],
                [-spsi * cphi - cth * sphi * cpsi, -spsi * sphi + cth * cphi * cpsi],
                [sth * sphi, -sth * cphi]];
-    for (let r = 0; r < n; r++) {
-      for (let c = 0; c < n; c++) {
-        const x = (c - n / 2) / n * 2, y = (r - n / 2) / n * 2;
+    for (let r = 0; r < ny; r++) {
+      for (let c = 0; c < nx; c++) {
+        const x = (c - nx / 2) / nx * 2, y = (r - ny / 2) / ny * 2;
         let r2 = 0;
         for (let d = 0; d < 3; d++) {
           const u = (R[d][0] * x + R[d][1] * y - offsets[e][d]) / scales[e][d];
           r2 += u * u;
         }
-        if (r2 <= 1) out[r * n + c] += amp;
+        if (r2 <= 1) out[r * nx + c] += amp;
       }
     }
   });
   return out;
 }
 
-// Fat is the outer ring
-const fat = phantom(NO, [1.0, -1.0],
-  [[.6900, .920, .810], [.6624, .874, .780]],
-  [[0, 0, 0], [0, -.0184, 0]],
-  [[0, 0, 0], [0, 0, 0]]);
-
-// Water is everything inside
-const water = phantom(NO, [0.2, 1., 1.2, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1],
-  [[.6624, .874, .780], [.1100, .310, .220], [.1600, .410, .280], [.2100, .250, .410], [.0460, .046, .050],
-   [.0460, .046, .050], [.0460, .046, .050], [.0230, .023, .020], [.0230, .023, .020]],
-  [[0, -.0184, 0], [.22, 0, 0], [-.22, 0, 0], [0, .35, -.15], [0, .1, .25], [0, -.1, .25], [-.08, -.605, 0],
-   [0, -.606, 0], [.06, -.605, 0]],
-  [[0, 0, 0], [-18, 0, 10], [18, 0, 10], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
-
 // Off-resonance map with a peak of 1: a smooth bump near one edge, minus its mean
-const offmap = new Float64Array(NO * NO);
-{
+function make_offmap(nx, ny) {
+  const out = new Float64Array(nx * ny);
   const x0 = 0.0, y0 = 0.4, wX = 0.2, wY = 0.3;
-  const g = linspace(-0.5, 0.5, NO);
-  for (let r = 0; r < NO; r++) {
-    for (let c = 0; c < NO; c++) {
-      const q = (g[c] - x0) ** 2 / wX ** 2 + (g[r] - y0) ** 2 / wY ** 2;
-      offmap[r * NO + c] = Math.exp(-q * q);
+  const gx = linspace(-0.5, 0.5, nx), gy = linspace(-0.5, 0.5, ny);
+  for (let r = 0; r < ny; r++) {
+    for (let c = 0; c < nx; c++) {
+      const q = (gx[c] - x0) ** 2 / wX ** 2 + (gy[r] - y0) ** 2 / wY ** 2;
+      out[r * nx + c] = Math.exp(-q * q);
     }
   }
-  const mean = meanOf(offmap);
-  for (let i = 0; i < offmap.length; i++) offmap[i] -= mean;
-  const peak = maxOf(offmap);
-  for (let i = 0; i < offmap.length; i++) offmap[i] /= peak;
+  const mean = meanOf(out);
+  for (let i = 0; i < out.length; i++) out[i] -= mean;
+  const peak = maxOf(out);
+  for (let i = 0; i < out.length; i++) out[i] /= peak;
+  return out;
 }
 
 // Flip up/down, as in the Python script (so the bump is at the top of the displayed image)
-function flipud(a, n) {
-  const out = new Float64Array(n * n);
-  for (let r = 0; r < n; r++) out.set(a.subarray(r * n, (r + 1) * n), (n - 1 - r) * n);
+function flipud(a, nx, ny) {
+  const out = new Float64Array(nx * ny);
+  for (let r = 0; r < ny; r++) out.set(a.subarray(r * nx, (r + 1) * nx), (ny - 1 - r) * nx);
   return out;
 }
-const WATER = flipud(water, NO), FAT = flipud(fat, NO), OFFMAP = flipud(offmap, NO);
+
+// The object on an nx x ny grid of spins: water, fat and the off-resonance map (each flipped up/down).
+// A real object is continuous, so the simulation needs several spins per image pixel. With only one, spins that
+// shift by part of a pixel leave gaps and overlaps that show up as lines. Objects are kept once made.
+const objects = {};
+function make_object(nx, ny) {
+  const key = nx + 'x' + ny;
+  if (!objects[key]) {
+    // Fat is the outer ring
+    const fat = phantom(nx, ny, [1.0, -1.0],
+      [[.6900, .920, .810], [.6624, .874, .780]],
+      [[0, 0, 0], [0, -.0184, 0]],
+      [[0, 0, 0], [0, 0, 0]]);
+    // Water is everything inside
+    const water = phantom(nx, ny, [0.2, 1., 1.2, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1],
+      [[.6624, .874, .780], [.1100, .310, .220], [.1600, .410, .280], [.2100, .250, .410], [.0460, .046, .050],
+       [.0460, .046, .050], [.0460, .046, .050], [.0230, .023, .020], [.0230, .023, .020]],
+      [[0, -.0184, 0], [.22, 0, 0], [-.22, 0, 0], [0, .35, -.15], [0, .1, .25], [0, -.1, .25], [-.08, -.605, 0],
+       [0, -.606, 0], [.06, -.605, 0]],
+      [[0, 0, 0], [-18, 0, 10], [18, 0, 10], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]);
+    objects[key] = { nx, ny, water: flipud(water, nx, ny), fat: flipud(fat, nx, ny), offmap: flipud(make_offmap(nx, ny), nx, ny) };
+  }
+  return objects[key];
+}
+
+// Grid of spins for an N x N image: at least 4 spins per pixel along the phase encoding direction, where the
+// object is stretched and squeezed. Along the readout the shifts are tiny, so NO spins are enough.
+function spin_grid(N, swap) {
+  const fine = Math.max(NO, 4 * N);
+  return swap ? make_object(fine, NO) : make_object(NO, fine);
+}
 
 // ---------------------------------------------------------------
 // The EPI trajectory
@@ -164,17 +184,19 @@ function epi_trajectory(N, Tread, Tpe, pe_dir, swap) {
 // ---------------------------------------------------------------
 // Signal equation: sum over every pixel, each with its own off-resonance
 // ---------------------------------------------------------------
-// s(t) = sum over pixels of  m * exp(i 2 pi (kx x + ky y)) * exp(i 2 pi df t)
-// Pixel positions x, y run from -1/2 to 1/2 (the FOV is 1). Returns k-space on an N x N grid (row = ky + N/2,
+// s(t) = sum over spins of  m * exp(i 2 pi (kx x + ky y)) * exp(i 2 pi df t)
+// Spin positions x, y run from -1/2 to 1/2 (the FOV is 1). Returns k-space on an N x N grid (row = ky + N/2,
 // column = kx + N/2).
-function simulate_epi(traj, N, fmax, fat_on) {
-  // The list of spins: water at fmax * offmap, fat 440 Hz higher. Empty pixels are skipped.
+function simulate_epi(traj, N, fmax, fat_on, obj) {
+  // The list of spins: water at fmax * offmap, fat 440 Hz higher. Empty grid points are skipped.
+  // Each spin is scaled by NO*NO / (nx*ny), so the total signal does not depend on the number of spins.
+  const { nx, ny } = obj, scale = NO * NO / (nx * ny);
   const X = [], Y = [], M = [], F = [];
-  for (let r = 0; r < NO; r++) {
-    for (let c = 0; c < NO; c++) {
-      const p = r * NO + c, x = (c - NO / 2) / NO, y = (r - NO / 2) / NO;
-      if (WATER[p] !== 0) { X.push(x); Y.push(y); M.push(WATER[p]); F.push(fmax * OFFMAP[p]); }
-      if (fat_on && FAT[p] !== 0) { X.push(x); Y.push(y); M.push(FAT[p]); F.push(fmax * OFFMAP[p] + 440); }
+  for (let r = 0; r < ny; r++) {
+    for (let c = 0; c < nx; c++) {
+      const p = r * nx + c, x = (c - nx / 2) / nx, y = (r - ny / 2) / ny, df = fmax * obj.offmap[p];
+      if (obj.water[p] !== 0) { X.push(x); Y.push(y); M.push(scale * obj.water[p]); F.push(df); }
+      if (fat_on && obj.fat[p] !== 0) { X.push(x); Y.push(y); M.push(scale * obj.fat[p]); F.push(df + 440); }
     }
   }
 
@@ -207,36 +229,42 @@ function simulate_epi(traj, N, fmax, fat_on) {
 }
 
 // Without off-resonance the signal is just the Fourier transform of the object, so the reference k-space is an
-// FFT of the object, cropped to N x N.
-function reference_kspace(N, fat_on) {
-  const re = new Float64Array(NO * NO), im = new Float64Array(NO * NO);
-  for (let i = 0; i < NO * NO; i++) re[i] = WATER[i] + (fat_on ? FAT[i] : 0);
-  // An inverse FFT, since the signal uses exp(+i 2 pi k x) (scaled by NO*NO to make it a plain sum)
-  const k = fft2c(re, im, NO, NO, true);
-  const out = { re: new Float64Array(N * N), im: new Float64Array(N * N) }, o = (NO - N) / 2;
+// FFT of the same spins, cropped to N x N.
+function reference_kspace(N, fat_on, obj) {
+  const { nx, ny } = obj;
+  const re = new Float64Array(nx * ny), im = new Float64Array(nx * ny);
+  for (let i = 0; i < nx * ny; i++) re[i] = obj.water[i] + (fat_on ? obj.fat[i] : 0);
+  // An inverse FFT, since the signal uses exp(+i 2 pi k x). Scaling by nx*ny makes it a plain sum, and by
+  // NO*NO / (nx*ny) matches the spin scaling in simulate_epi.
+  const k = fft2c(re, im, nx, ny, true);
+  const out = { re: new Float64Array(N * N), im: new Float64Array(N * N) }, ox = (nx - N) / 2, oy = (ny - N) / 2;
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
-      out.re[r * N + c] = k.re[(r + o) * NO + c + o] * NO * NO;
-      out.im[r * N + c] = k.im[(r + o) * NO + c + o] * NO * NO;
+      out.re[r * N + c] = k.re[(r + oy) * nx + c + ox] * NO * NO;
+      out.im[r * N + c] = k.im[(r + oy) * nx + c + ox] * NO * NO;
     }
   }
   return out;
 }
 
-// Reconstruction: a smooth (Fermi) window to reduce ringing, then a Fourier transform. Returns the magnitude.
+// Reconstruction: a smooth (Fermi) window to reduce ringing, zero filling to NZ x NZ, then a Fourier transform.
+// Zero filling (putting the N x N k-space in the middle of a larger array of zeros) does not add resolution; it only
+// interpolates the image onto a finer grid, so every matrix size is shown as an NZ x NZ image. Returns the magnitude.
+const NZ = 256;   // size of the reconstructed images
 function recon(k, N) {
-  const re = Float64Array.from(k.re), im = Float64Array.from(k.im);
+  const re = new Float64Array(NZ * NZ), im = new Float64Array(NZ * NZ), o = (NZ - N) / 2;
   const fr = 0.9 * N / 2, fw = 0.1 * N / 2;
   const fermi = kr => 1 / (1 + Math.exp((Math.abs(kr) - fr) / fw));
   for (let r = 0; r < N; r++) {
     for (let c = 0; c < N; c++) {
       const w = fermi(c - N / 2) * fermi(r - N / 2);
-      re[r * N + c] *= w; im[r * N + c] *= w;
+      re[(r + o) * NZ + c + o] = k.re[r * N + c] * w;
+      im[(r + o) * NZ + c + o] = k.im[r * N + c] * w;
     }
   }
-  const img = fft2c(re, im, N, N, false);   // forward FFT undoes the exp(+i 2 pi k x) of the signal
-  const mag = new Float64Array(N * N);
-  for (let i = 0; i < N * N; i++) mag[i] = Math.hypot(img.re[i], img.im[i]);
+  const img = fft2c(re, im, NZ, NZ, false);   // forward FFT undoes the exp(+i 2 pi k x) of the signal
+  const mag = new Float64Array(NZ * NZ);
+  for (let i = 0; i < NZ * NZ; i++) mag[i] = Math.hypot(img.re[i], img.im[i]);
   return mag;
 }
 
@@ -250,7 +278,7 @@ const SPECTRAL = ['#9e0142', '#d53e4f', '#f46d43', '#fdae61', '#fee08b', '#ffffb
 const c1 = {};
 const slow = { live: false };   // these update when the slider is released
 c1.fmax  = addSlider('c1', { label: 'Maximum off-resonance [Hz]', min: -200, max: 200, step: 10, value: 100, ...slow }, update);
-c1.N     = addSelect('c1', { label: 'Matrix size', options: [[64, '64 x 64'], [128, '128 x 128']], value: 128 }, update);
+c1.N     = addSelect('c1', { label: 'Matrix size', options: [[32, '32 x 32'], [64, '64 x 64'], [128, '128 x 128 (slow)']], value: 64 }, update);
 c1.Tread = addSlider('c1', { label: 'Readout time per line \\(T_\\text{read}\\) [ms]', min: 0.2, max: 2, step: 0.05, value: 1, ...slow }, update);
 c1.Tpe   = addSlider('c1', { label: 'Phase encoding blip \\(T_\\text{blip}\\) [ms]', min: 0.05, max: 0.5, step: 0.05, value: 0.1, ...slow }, update);
 c1.swap  = addToggle('c1', { label: 'Swap: readout along y, phase encoding along x', value: false }, update);
@@ -266,13 +294,14 @@ function update() {
   const read_axis = swap ? 'y' : 'x', pe_axis = swap ? 'x' : 'y';
 
   // Images
-  const ref = recon(reference_kspace(N, fat_on), N);
-  const epi = recon(simulate_epi(traj, N, fmax, fat_on), N);
+  const obj = spin_grid(N, swap);
+  const ref = recon(reference_kspace(N, fat_on, obj), N);
+  const epi = recon(simulate_epi(traj, N, fmax, fat_on, obj), N);
   const zmax = maxOf(ref);
-  const fmap = OFFMAP.map(v => v * fmax);
+  const fmap = make_object(NO, NO).offmap.map(v => v * fmax);
   showImage('pmap', fmap, NO, NO, { title: 'Off-resonance [Hz]', zmin: -200, zmax: 200, colorscale: SPECTRAL, colorbar: 'Hz' });
-  showImage('pref', ref, N, N, { title: 'Without off-resonance', zmin: 0, zmax });
-  showImage('pepi', epi, N, N, { title: 'EPI image', zmin: 0, zmax });
+  showImage('pref', ref, NZ, NZ, { title: 'Without off-resonance', zmin: 0, zmax });
+  showImage('pepi', epi, NZ, NZ, { title: 'EPI image', zmin: 0, zmax });
 
   // Trajectory: kx vs ky with each sample colored by the time it is collected, and kx, ky vs time
   const t_ms = Array.from(traj.t, v => v * 1e3);
