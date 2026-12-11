@@ -18,6 +18,7 @@ plots and [KaTeX](https://katex.org/) to typeset the equations. The variational 
 | [selective_rf.html](selective_rf.html) | [Selective_RF_Excitation.ipynb](../NoteBooks/Selective_RF_Excitation.ipynb) |
 | [cartesian_sampling.html](cartesian_sampling.html) | [Simulated_Sampling.ipynb](../NoteBooks/Simulated_Sampling.ipynb) |
 | [recon_real_data.html](recon_real_data.html) * | [Recon_Example.ipynb](../NoteBooks/Recon_Example.ipynb) |
+| [epi.html](epi.html) | none (based on [epi_distortions.py](../Simulations/epi_distortions.py)) |
 | [field_generation.html](field_generation.html) | [Field_Generation.ipynb](../NoteBooks/Field_Generation.ipynb) |
 | [constrained_recon.html](constrained_recon.html) * | [Constrained_Reconstruction_Demo.ipynb](../AdvancedNoteBooks/Constrained_Reconstruction_Demo.ipynb) |
 | [varnet.html](varnet.html) † | [VarNetToyExample.ipynb](../AdvancedNoteBooks/VarNetToyExample.ipynb) |
