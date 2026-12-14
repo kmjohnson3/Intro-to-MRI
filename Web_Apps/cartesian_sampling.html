@@ -482,8 +482,12 @@ function draw_kspace(sim, q, n) {
   for (let i = 0; i <= n; i++) { traj.x.push(sim.g.kx[i]); traj.y.push(sim.g.ky[i] * sim.pe_scale[q]); }
   const kx = sim.g.kx[n], ky = sim.g.ky[n] * sim.pe_scale[q];
   plot('pk', [
-    { type: 'heatmap', x: sim.kx_s, y: sim.ky_s, z, zmin: 0, zmax: 1, colorscale: 'Viridis', hoverongaps: false,
-      colorbar: { title: '|s| / s(0)', thickness: 12, x: 0.9, xanchor: 'left' }, hovertemplate: 'k<sub>x</sub> %{x:.1f}, k<sub>y</sub> %{y:.1f}<br>|s| %{z:.3f}<extra></extra>' },
+    { type: 'heatmap', x: sim.kx_s, y: sim.ky_s, z, zmin: 0, zmax: 1, colorscale: 'Viridis', hoverongaps: false, showscale: false,
+      hovertemplate: 'k<sub>x</sub> %{x:.1f}, k<sub>y</sub> %{y:.1f}<br>|s| %{z:.3f}<extra></extra>' },
+    // The colorbar comes from this invisible point, so it is always there (a heatmap with no samples yet has none)
+    { x: [0], y: [0], mode: 'markers', hoverinfo: 'skip',
+      marker: { size: 0.1, opacity: 0, color: [0], cmin: 0, cmax: 1, colorscale: 'Viridis', showscale: true,
+                colorbar: { title: '|s| / s(0)', thickness: 12, x: 0.9, xanchor: 'left' } } },
     { x: traj.x, y: traj.y, mode: 'lines', line: { color: '#c5050c', width: 1.5 }, hoverinfo: 'skip' },
     { x: [kx], y: [ky], mode: 'markers', marker: { color: '#c5050c', size: 10, line: { color: 'white', width: 1 } }, hoverinfo: 'skip' },
   ], { title: `Signal in k-space: k = (${kx.toFixed(1)}, ${ky.toFixed(1)}) 1/m`, showlegend: false,
