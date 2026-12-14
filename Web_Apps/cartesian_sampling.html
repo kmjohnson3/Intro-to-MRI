@@ -21,27 +21,13 @@
   <p>This page provides hands-on experience designing a 2D sampling experiment.</p>
   <p><b>Objectives</b></p>
   <ul>
+    <li>See how gradients encode position in the phase of the spins, and how that fills k-space</li>
     <li>Understand the effect of changing readout parameters on images</li>
     <li>Investigate the tradeoffs between choices of readout parameters</li>
   </ul>
 
   <section class="demo">
-    <h2>1. The phantom</h2>
-    <p>We make up k-space data using an analytical phantom whose Fourier transform is known exactly. The phantom
-      has an outer ring of <b>fat</b> with a chemical shift of 440&nbsp;Hz (as at 3T) and an inner <b>water</b>
-      compartment with some resolution squares. The Fourier transform of a square is a product of sinc functions, and
-      that of a circle is a Bessel function. Below is the ground truth: the k-space evaluated on a \(512 \times 512\) grid
-      and its inverse Fourier transform.</p>
-    <div class="row">
-      <div class="plots">
-        <div class="plot half tall" id="p1a"></div>
-        <div class="plot half tall" id="p1b"></div>
-      </div>
-    </div>
-  </section>
-
-  <section class="demo">
-    <h2>2. Designing the gradients</h2>
+    <h2>1. Designing the gradients</h2>
     <p>This sets up a sampling experiment very much like a scanner would. Two system limits are set with sliders:
       \(G_\text{max}\), the maximum gradient strength (typically 20&ndash;80&nbsp;mT/m), and the maximum slew rate,
       the fastest the gradient can change (typically 80&ndash;200&nbsp;T/m/s). The field of view in x is fixed at
@@ -68,7 +54,53 @@
   </section>
 
   <section class="demo">
-    <h2>3. Imaging experiment</h2>
+    <h2>2. Visualization of 2D Spatial Encoding</h2>
+    <p>Gradients make the precession frequency depend on position, so each spin gains a phase that depends on where
+      it is. After excitation, a spin at \((x, y)\) has the phase</p>
+    $$\phi(x, y, t) = -2\pi \left(k_x(t)\, x + k_y(t)\, y\right), \qquad k(t) = \bar{\gamma} \int_0^t G(\tau)\, d\tau .$$
+    <p>The receiver measures the sum of all the spins, \(s(t) = \sum_{x,y} m(x,y)\, e^{i\phi(x,y,t)}\), which is the Fourier
+      transform of the object at the point \(\left(k_x(t), k_y(t)\right)\). Each phase encode, with its own \(G_y\), collects
+      one line of k-space.</p>
+    <p>In this experiment, the object is a uniform disk or a uniform square that fills the field of view (not the phantom used in section 3). Their Fourier transforms are
+      known exactly (a Bessel function for the disk and a product of sinc functions for the square), so the signal is
+      computed from those. The 3D view draws a grid of spins to show what is happening. Each arrow is the transverse magnetization
+      \((M_x, M_y)\) of the spin at that position, and the colored plane under them shows \(M_x = \cos\phi\) everywhere:
+      the stripe pattern that the gradients "paint" onto the object. Step through time and through the phase encodes,
+      or press Play to raster through all of k-space. The gradients are designed as in section 1.
+      Some things to try:</p>
+    <ol>
+      <li>Watch the spins during the readout of the middle phase encode. Where do they all point the same way, and what is
+        the signal there?</li>
+      <li>Compare the first and last phase encodes. How does the stripe pattern differ?</li>
+      <li>Make the disk smaller and larger. How does the spread of the signal in k-space change, and why?</li>
+      <li>Make the resolution finer. How many cycles of phase are there across one spin spacing at the edge of k-space?</li>
+    </ol>
+    <div class="row">
+      <div class="controls" id="cenc">
+        <div class="info" id="infoenc"></div>
+      </div>
+      <div class="plots">
+        <div class="plot half" id="p3d" style="height: 460px"></div>
+        <div class="plot half" id="pk" style="height: 460px"></div>
+        <div class="plot half" id="pgrad" style="height: 280px"></div>
+        <div class="plot half" id="psig" style="height: 280px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>3. The phantom and sampling</h2>
+    <p>We make up k-space data using an analytical phantom whose Fourier transform is known exactly. The phantom
+      has an outer ring of <b>fat</b> with a chemical shift of 440&nbsp;Hz (as at 3T) and an inner <b>water</b>
+      compartment with some resolution squares. The Fourier transform of a square is a product of sinc functions, and
+      that of a circle is a Bessel function. Below is the ground truth: the k-space evaluated on a \(512 \times 512\) grid
+      and its inverse Fourier transform.</p>
+    <div class="row">
+      <div class="plots">
+        <div class="plot half tall" id="p1a"></div>
+        <div class="plot half tall" id="p1b"></div>
+      </div>
+    </div>
     <p>This simulates the data for the phantom with the parameters below and reconstructs the image with an
       inverse FFT. Large matrices can take a second to update. Some experiments to try:</p>
     <ol>
@@ -158,7 +190,7 @@ function bullseye_phantom(kx, ky, kt) {
 const k0 = bullseye_phantom([0], [0], null).re[0];
 
 // ---------------------------------------------------------------
-// 1. Ground truth on a 512 x 512 grid
+// 3. The phantom: ground truth on a 512 x 512 grid
 // ---------------------------------------------------------------
 function show_truth() {
   const FOV = 0.240, N = 512, dK = 1 / FOV, kmax = N / 2 * dK;
@@ -176,7 +208,7 @@ function show_truth() {
 }
 
 // ---------------------------------------------------------------
-// 2. Gradient design
+// 1. Gradient design
 // ---------------------------------------------------------------
 
 // Trapezoid shape with peak 1, sampled every dT: n_ramp points up (1/n, 2/n, ... 1), n_flat points at 1, and
@@ -228,9 +260,9 @@ function build_readout(BW, FOV, kmax, slew, gmax, dT) {
 
 // Gradients and k-space trajectory for a readout with phase encoding (for the largest phase encode)
 //   gmax [T/m] and slew [T/m/s] are the system limits
-function calc_2d_gradients(BW, kmax_x, kmax_y, gmax, slew) {
-  // System parameters (fixed in this simulation)
-  const FOV = 0.24, dT = 4e-6;
+function calc_2d_gradients(BW, kmax_x, kmax_y, gmax, slew, FOV = 0.24) {
+  // Time step of the system (fixed in this simulation); FOV in x is 240 mm unless given
+  const dT = 4e-6;
 
   const read = build_readout(BW, FOV, kmax_x, slew, gmax, dT);
   let gx_pre = build_prephaser(read.pre_phase_area, slew, gmax, dT);
@@ -307,6 +339,254 @@ function plot_gradient() {
 }
 
 // ---------------------------------------------------------------
+// 2. Visualization of 2D spatial encoding: the spins and their signal
+// ---------------------------------------------------------------
+// This section uses fixed system limits, to keep its plots simple
+const SLEW = 100;   // maximum slew rate [T/m/s]
+const GMAX = 10e-3; // maximum gradient [T/m]
+
+// The object: 1 inside and 0 outside. 'uniform' fills the whole FOV (a square); 'disk' has a diameter that is a
+// fraction of the FOV. x and y are in units of the FOV (-1/2 to 1/2).
+function in_object(type, diameter, x, y) {
+  return type === 'uniform' || Math.hypot(x, y) < diameter / 2 ? 1 : 0;
+}
+
+// Everything for one set of parameters: gradients for each phase encode, the spins, and the signal.
+// The signal is normalized by the total of the spins, so it is 1 at k = 0.
+function simulate_encoding(p) {
+  const fov = p.fov * 1e-3, dk = 1 / fov;   // the same FOV in x and y [m], and the k-space spacing [1/m]
+  const kmax_x = 1 / (2 * p.resx * 1e-3), kmax_y = 1 / (2 * p.resy * 1e-3);
+  const g = calc_2d_gradients(p.BW * 1e3, kmax_x, kmax_y, GMAX, SLEW, fov);
+  const L = g.kt.length;
+
+  // k-space samples: 1/FOV apart in both directions, out to kmax, and including k = 0 (so an odd number)
+  const Nx = 2 * Math.floor(kmax_x / dk + 1e-9) + 1, Npe = 2 * Math.floor(kmax_y / dk + 1e-9) + 1;
+  const kx_s = Array.from({ length: Nx }, (_, j) => (j - (Nx - 1) / 2) * dk);
+  const ky_s = Array.from({ length: Npe }, (_, q) => (q - (Npe - 1) / 2) * dk);
+  // Phase encode q scales Gy so that ky reaches ky_s[q] (g.ky ends at kmax_y, the largest phase encode)
+  const pe_scale = ky_s.map(k => k / g.ky[L - 1]);
+  // The ADC samples the readout every 1/BW. During the flat top kx grows at gamma_bar * G, so the samples are
+  // dk = gamma_bar * G / BW = 1/FOV apart. Sample j is taken when kx(t) reaches kx_s[j].
+  const n0 = g.idx.indexOf(true), slope = GAMMA_BAR * g.read_amp;
+  const t_s = kx_s.map(k => g.kt[n0] + (k - g.kx[n0]) / slope);
+
+  // The signal is the Fourier transform of the object, which is known exactly for these shapes. Both are centered
+  // and symmetric, so the transform is real. Each is divided by the object's area, so s = 1 at k = 0.
+  //   Square of width FOV:  sinc(kx FOV) sinc(ky FOV)
+  //   Disk of radius R:     2 J1(2 pi R |k|) / (2 pi R |k|)
+  const R = p.diameter * fov / 2;
+  function signal(kx, kys) {
+    return kys.map(ky => {
+      if (p.object === 'uniform') return [sinc(kx * fov) * sinc(ky * fov), 0];
+      const a = 2 * Math.PI * R * Math.hypot(kx, ky);
+      return [a < 1e-9 ? 1 : 2 * besselJ1(a) / a, 0];
+    });
+  }
+
+  // The signal at every time step (for the signal plot) and at the samples (for k-space), for every phase encode
+  const s_re = ky_s.map(() => new Float64Array(L)), s_im = ky_s.map(() => new Float64Array(L));
+  for (let n = 0; n < L; n++) {
+    signal(g.kx[n], pe_scale.map(sc => g.ky[n] * sc)).forEach(([a, b], q) => { s_re[q][n] = a; s_im[q][n] = b; });
+  }
+  const k_re = ky_s.map(() => new Float64Array(Nx)), k_im = ky_s.map(() => new Float64Array(Nx));
+  kx_s.forEach((kx, j) => signal(kx, ky_s).forEach(([a, b], q) => { k_re[q][j] = a; k_im[q][j] = b; }));
+  // Plot limit for kx and ky: a little more than the largest |k| of the trajectory
+  const klim = 1.08 * Math.max(...g.kx.map(Math.abs), ...g.ky.map(Math.abs));
+  return { g, L, Nx, Npe, kx_s, ky_s, t_s, pe_scale, fov, klim, object: p.object, diameter: p.diameter, s_re, s_im, k_re, k_im };
+}
+
+// ---------------------------------------------------------------
+// 2. Visualization of 2D spatial encoding: drawing
+// ---------------------------------------------------------------
+// A solid 3D arrow from p0 along v: a cylinder (the stem) and a cone (the head), as on the Echo Formation page.
+// Adds its vertices, colors and triangles to mesh (a Plotly mesh3d trace).
+function add_arrow(mesh, p0, v, stemRadius, headLength, headRadius, color) {
+  const L = Math.hypot(...v); if (L < 1e-9) return;
+  const d = v.map(c => c / L);
+  const a = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  let u = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]];
+  const un = Math.hypot(...u); u = u.map(c => c / un);
+  const w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const h = Math.min(headLength, 0.5 * L), s = L - h;
+  const S = 10;
+  const point = (q) => { mesh.x.push(p0[0] + q[0]); mesh.y.push(p0[1] + q[1]); mesh.z.push(p0[2] + q[2]); mesh.vertexcolor.push(color); return mesh.x.length - 1; };
+  const ring = (t, r) => Array.from({ length: S }, (_, k) => {
+    const cs = r * Math.cos(2 * Math.PI * k / S), sn = r * Math.sin(2 * Math.PI * k / S);
+    return point([0, 1, 2].map(q => t * d[q] + cs * u[q] + sn * w[q]));
+  });
+  const tri = (i, j, k) => { mesh.i.push(i); mesh.j.push(j); mesh.k.push(k); };
+  const bottom = ring(0, stemRadius), top = ring(s, stemRadius), base = ring(s, headRadius);
+  const c0 = point([0, 0, 0]), cb = point(d.map(c => s * c)), tip = point(v);
+  for (let k = 0; k < S; k++) {
+    const k1 = (k + 1) % S;
+    tri(bottom[k], bottom[k1], top[k]); tri(top[k], bottom[k1], top[k1]);
+    tri(c0, bottom[k1], bottom[k]);
+    tri(cb, base[k], base[k1]);
+    tri(base[k], tip, base[k1]);
+  }
+}
+
+const new_mesh = () => ({ type: 'mesh3d', x: [], y: [], z: [], i: [], j: [], k: [], vertexcolor: [], opacity: 1,
+                          flatshading: false, hoverinfo: 'skip', lighting: { ambient: 0.7, diffuse: 0.5, specular: 0.1 } });
+
+// 3D view: an arrow (Mx, My) at each spin, over a plane colored by Mx = cos(phi)
+// The object is continuous; Nd x Nd spins on an even grid are drawn to show it.
+function draw_3d(sim, q, n, showPlane, Nd) {
+  const kx = sim.g.kx[n], ky = sim.g.ky[n] * sim.pe_scale[q];
+  const pos = Array.from({ length: Nd }, (_, i) => (i + 0.5) / Nd - 0.5);   // in units of the FOV
+  const xs = pos.map(u => u * sim.fov), xmm = xs.map(v => v * 1e3);
+  const ys = xs, ymm = xmm;
+  const spacing = sim.fov / Nd * 1e3;   // spacing of the drawn spins [mm]
+  const len = 0.42 * spacing;
+  const arrows = new_mesh();
+  for (let r = 0; r < Nd; r++) {
+    for (let c = 0; c < Nd; c++) {
+      const a = in_object(sim.object, sim.diameter, pos[c], pos[r]);
+      if (a <= 0) continue;   // no spin outside the object
+      const phi = -2 * Math.PI * (kx * xs[c] + ky * ys[r]);
+      const v = [len * a * Math.cos(phi), len * a * Math.sin(phi), 0];
+      // start the arrow so that it is centered on the spin position
+      add_arrow(arrows, [xmm[c] - v[0] / 2, ymm[r] - v[1] / 2, 1], v, 0.05 * spacing, 0.18 * spacing, 0.12 * spacing, '#1f4fbf');
+    }
+  }
+  const traces = [];
+  if (showPlane) {
+    // Enough points for about 8 per cycle of the stripes (cycles across the FOV = |k| * FOV), at least 61
+    const NP = Math.min(481, Math.max(61, Math.ceil(8 * Math.hypot(kx, ky) * sim.fov * Math.SQRT2) + 1));
+    const gx = Array.from(linspace(-sim.fov / 2, sim.fov / 2, NP)), gy = gx;
+    const color = gy.map(y => gx.map(x => Math.cos(-2 * Math.PI * (kx * x + ky * y))));
+    traces.push({ type: 'surface', x: gx.map(v => v * 1e3), y: gy.map(v => v * 1e3),
+                  z: gy.map(() => new Array(NP).fill(0)), surfacecolor: color, cmin: -1, cmax: 1,
+                  colorscale: 'RdBu', reversescale: true, opacity: 0.55, showscale: true,
+                  colorbar: { title: 'M<sub>x</sub>', len: 0.6, thickness: 12 }, hoverinfo: 'skip',
+                  lighting: { ambient: 1, diffuse: 0, specular: 0 } });
+  }
+  traces.push(arrows);
+  const hx = sim.fov / 2 * 1e3, hy = hx;
+  plot('p3d', traces, {
+    title: `Phase encode ${q + 1} of ${sim.Npe}, t = ${(sim.g.kt[n] * 1e3).toFixed(3)} ms`,
+    showlegend: false, margin: { l: 0, r: 0, t: 40, b: 0 }, uirevision: 'keep',
+    scene: { xaxis: { title: 'x [mm]', range: [-hx, hx] }, yaxis: { title: 'y [mm]', range: [-hy, hy] },
+             zaxis: { range: [-spacing, spacing], visible: false },
+             aspectmode: 'manual', aspectratio: { x: 1, y: hy / hx, z: 0.15 },
+             camera: { eye: { x: -1.1, y: -1.1, z: 1.8 } } } });
+}
+
+// k-space: the magnitude of every sample collected so far (phase encodes in order), the trajectory of the
+// current phase encode, and the current point
+function draw_kspace(sim, q, n) {
+  const t = sim.g.kt[n] + 1e-12;
+  const z = sim.ky_s.map((_, qq) => sim.kx_s.map((_, j) =>
+    (qq < q || (qq === q && sim.t_s[j] <= t)) ? Math.hypot(sim.k_re[qq][j], sim.k_im[qq][j]) : null));
+  const traj = { x: [], y: [] };
+  for (let i = 0; i <= n; i++) { traj.x.push(sim.g.kx[i]); traj.y.push(sim.g.ky[i] * sim.pe_scale[q]); }
+  const kx = sim.g.kx[n], ky = sim.g.ky[n] * sim.pe_scale[q];
+  plot('pk', [
+    { type: 'heatmap', x: sim.kx_s, y: sim.ky_s, z, zmin: 0, zmax: 1, colorscale: 'Viridis', hoverongaps: false,
+      colorbar: { title: '|s| / s(0)', thickness: 12, x: 0.9, xanchor: 'left' }, hovertemplate: 'k<sub>x</sub> %{x:.1f}, k<sub>y</sub> %{y:.1f}<br>|s| %{z:.3f}<extra></extra>' },
+    { x: traj.x, y: traj.y, mode: 'lines', line: { color: '#c5050c', width: 1.5 }, hoverinfo: 'skip' },
+    { x: [kx], y: [ky], mode: 'markers', marker: { color: '#c5050c', size: 10, line: { color: 'white', width: 1 } }, hoverinfo: 'skip' },
+  ], { title: `Signal in k-space: k = (${kx.toFixed(1)}, ${ky.toFixed(1)}) 1/m`, showlegend: false,
+       margin: { l: 60, r: 10, t: 40, b: 50 },
+       // Fixed limits (the same for kx and ky, set by the gradients, not by the time or phase encode), and a fixed
+       // place for the plot and the colorbar, so nothing moves while stepping or playing
+       xaxis: { title: 'k<sub>x</sub> [1/m]', range: [-sim.klim, sim.klim], autorange: false, domain: [0, 0.86] },
+       yaxis: { title: 'k<sub>y</sub> [1/m]', range: [-sim.klim, sim.klim], autorange: false } });
+}
+
+// Gradients and signal of the current phase encode vs time, with the sampled window shaded and a time cursor
+function draw_waveforms(sim, q) {
+  const t = sim.g.kt.map(v => v * 1e3);
+  const cursor = { type: 'line', x0: 0, x1: 0, yref: 'paper', y0: 0, y1: 1, line: { color: 'red', width: 2 } };
+  const ts = sim.t_s.map(v => v * 1e3), r0 = ts[0], r1 = ts[ts.length - 1];
+  const window = { type: 'rect', x0: r0, x1: r1, yref: 'paper', y0: 0, y1: 1, fillcolor: '#2e7d32', opacity: 0.12, line: { width: 0 } };
+  const lg = { x: 1, xanchor: 'right', y: 1, yanchor: 'top', bgcolor: 'rgba(255,255,255,0.8)' };
+  // Fixed y range: a little more than the largest gradient of any phase encode (g.gy is the largest one)
+  const grange = 1.1e3 * Math.max(...sim.g.gx.map(Math.abs), ...sim.g.gy.map(Math.abs));
+  plot('pgrad', [line(t, sim.g.gx.map(v => v * 1e3), 'G<sub>x</sub>', { line: { color: '#1f4fbf' } }),
+                 line(t, sim.g.gy.map(v => v * 1e3 * sim.pe_scale[q]), 'G<sub>y</sub>', { line: { color: '#c5050c' } })],
+       { title: 'Gradients (green: sampled)', shapes: [cursor, window], legend: lg, margin: { l: 60, r: 20, t: 40, b: 45 },
+         xaxis: { title: 'Time [ms]' }, yaxis: { title: 'G [mT/m]', range: [-grange, grange] } });
+  plot('psig', [line(t, sim.s_re[q], 'Real', { line: { color: '#1f77b4' } }),
+                line(t, sim.s_im[q], 'Imaginary', { line: { color: '#e377c2' } }),
+                line(t, sim.s_re[q].map((v, i) => Math.hypot(v, sim.s_im[q][i])), '|s|', { line: { color: 'black', width: 2.5 } })],
+       { title: 'Net signal s(t) / s(0)', shapes: [cursor, window], legend: lg, margin: { l: 60, r: 20, t: 40, b: 45 },
+         xaxis: { title: 'Time [ms]' }, yaxis: { range: [-1.05, 1.05] } });
+}
+
+// ---------------------------------------------------------------
+// 2. Visualization of 2D spatial encoding: controls and animation
+// ---------------------------------------------------------------
+const ce = {};
+ce.BW     = addSlider('cenc', { label: '\\(\\mathrm{BW}\\) [kHz]', min: 15.625, max: 62.5, step: 0.125, value: 62.5 }, rebuild);
+ce.resx   = addSlider('cenc', { label: 'Resolution x [mm]', min: 4, max: 30, step: 1, value: 30 }, rebuild);
+ce.resy   = addSlider('cenc', { label: 'Resolution y [mm]', min: 4, max: 30, step: 1, value: 30 }, rebuild);
+ce.fov    = addSlider('cenc', { label: '\\(\\mathrm{FOV}\\) in x and y [mm]', min: 60, max: 480, step: 10, value: 240 }, rebuild);
+ce.Ns     = addSlider('cenc', { label: 'Spins drawn per side', min: 2, max: 16, step: 1, value: 8 }, show);
+ce.object = addSelect('cenc', { label: 'Object', options: [['uniform', 'Uniform'], ['disk', 'Disk']], value: 'disk' }, rebuild);
+ce.diam   = addSlider('cenc', { label: 'Disk diameter [% of FOV]', min: 5, max: 100, step: 5, value: 70 }, rebuild);
+ce.plane  = addToggle('cenc', { label: 'Show \\(M_x = \\cos\\phi\\) under the spins', value: true }, show);
+ce.speed  = addSlider('cenc', { label: 'Speed [time steps per frame]', min: 1, max: 10, step: 1, value: 1 });
+ce.pe     = addSlider('cenc', { label: 'Phase encode', min: 1, max: 1, step: 1, value: 1 }, () => { stop(); draw_waveforms(sim, pe()); show(); });
+ce.frame  = addSlider('cenc', { label: 'Time step', min: 0, max: 1, step: 1, value: 0 }, () => { stop(); show(); });
+const play = addButton('cenc', 'Play', () => (timer ? stop() : start()));
+$('cenc').appendChild($('infoenc'));   // keep the text below the controls
+
+let sim, timer = null;
+const pe = () => Math.min(Math.round(+ce.pe.value), sim.Npe) - 1;
+const frame = () => Math.min(Math.round(+ce.frame.value), sim.L - 1);
+
+function rebuild() {
+  sim = simulate_encoding({ BW: +ce.BW.value, resx: +ce.resx.value, resy: +ce.resy.value, fov: +ce.fov.value,
+                   object: ce.object.value, diameter: ce.diam.value / 100 });
+  ce.diam.disabled = ce.object.value !== 'disk';
+  ce.pe.max = sim.Npe;
+  if (+ce.pe.value > sim.Npe) ce.pe.value = sim.Npe;
+  ce.frame.max = sim.L - 1;
+  if (+ce.frame.value > sim.L - 1) ce.frame.value = sim.L - 1;
+  $('infoenc').textContent = `${sim.Npe} phase encodes\n${sim.Nx} samples per readout, every ` +
+    `${(1e3 / ce.BW.value).toFixed(1)} us\n` +
+    `${sim.L} time steps (${(sim.g.kt[sim.L - 1] * 1e3).toFixed(2)} ms) per phase encode` +
+    (sim.g.too_strong ? `\n\nNot possible: the readout needs ${(sim.g.read_amp * 1e3).toFixed(1)} mT/m, more than Gmax = 10 mT/m. Lower the BW or make the FOV larger.` : '');
+  draw_waveforms(sim, pe());
+  show();
+}
+
+function show() {
+  const q = pe(), n = frame();
+  ce.pe.showValue(); ce.frame.showValue();
+  draw_3d(sim, q, n, ce.plane.checked, Math.round(+ce.Ns.value));
+  draw_kspace(sim, q, n);
+  const t = sim.g.kt[n] * 1e3;
+  for (const id of ['pgrad', 'psig']) Plotly.relayout(id, { 'shapes[0].x0': t, 'shapes[0].x1': t });
+}
+
+// Play: step through time; at the end of a phase encode go on to the next one
+function start() {
+  if (pe() === sim.Npe - 1 && frame() >= sim.L - 1) { ce.pe.value = 1; ce.frame.value = 0; draw_waveforms(sim, 0); }
+  play.textContent = 'Pause';
+  const tick = () => {
+    let n = frame() + +ce.speed.value, q = pe();
+    if (n > sim.L - 1) {
+      if (q === sim.Npe - 1) { ce.frame.value = sim.L - 1; show(); stop(); return; }
+      q += 1; n = 0;
+      ce.pe.value = q + 1;
+      draw_waveforms(sim, q);
+    }
+    ce.frame.value = n;
+    show();
+    timer = requestAnimationFrame(tick);
+  };
+  timer = requestAnimationFrame(tick);
+}
+
+function stop() {
+  if (timer) cancelAnimationFrame(timer);
+  timer = null;
+  play.textContent = 'Play';
+}
+
+// ---------------------------------------------------------------
 // 3. Imaging experiment
 // ---------------------------------------------------------------
 const c3 = {};
@@ -368,8 +648,9 @@ function sim_and_plot() {
                             (g.too_strong ? '\n\n' + gmax_warning(g, gmax) : '');
 }
 
-show_truth();
 plot_gradient();
+rebuild();
+show_truth();
 sim_and_plot();
 </script>
 </body>
