@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Diffusion MRI</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Diffusion MRI</h1>
+</header>
+<main>
+  <p>Water molecules are always moving. Each one takes a random walk, and after a time \(t\) a molecule has moved
+    about \(\sqrt{2Dt}\) in each direction, where \(D\) is the diffusion coefficient. Free water at body temperature
+    has \(D \approx 3\ \mu\text{m}^2/\text{ms}\), so in 50&nbsp;ms a molecule moves about 17&nbsp;\(\mu\)m: about the size
+    of a cell. Diffusion MRI makes the signal sensitive to this motion, which lets us probe tissue structure far
+    smaller than an image pixel.</p>
+  <p><b>Objectives</b></p>
+  <ul>
+    <li>See how a pair of gradient lobes turns motion into phase, and phase spread into signal loss</li>
+    <li>Understand the b-value and the signal equation \(S = S_0\, e^{-bD}\)</li>
+    <li>See how barriers (restricted diffusion), and the direction of the barriers (anisotropy), change the measured
+      diffusion</li>
+  </ul>
+
+  <section class="demo">
+    <h2>1. The pulsed gradient spin echo</h2>
+    <p>The Stejskal&ndash;Tanner experiment adds two identical gradient lobes, of strength \(G\) and duration \(\delta\),
+      on either side of the 180&deg; pulse of a spin echo. Their starts are a time \(\Delta\) apart. While a lobe is on,
+      each spin gains phase at a rate \(\gamma G\, x(t)\) that depends on where it is. The 180&deg; pulse negates the phase,
+      so for a spin that has not moved, the second lobe exactly undoes the first and it ends with zero phase. A spin
+      that moves, including while the lobes are on, ends with a phase that depends on its path. The random phases of
+      many spins partly cancel, so the echo is smaller. For free diffusion the echo is</p>
+    $$\frac{S}{S_0} = e^{-bD}, \qquad b = \gamma^2 G^2 \delta^2 \left(\Delta - \frac{\delta}{3}\right).$$
+    <p>The simulation follows thousands of spins on a random walk in x and y, with the same \(D\) in both directions
+      (the gradient lobes are ideal rectangles). The gradient is along x, so only motion along x changes the phase.
+      <b>Note:</b> the simulation ignores \(T_2\) decay (and all other relaxation). In a real scan the echo is also
+      smaller by \(e^{-\mathrm{TE}/T_2}\), and longer \(\delta\) and \(\Delta\) mean a longer TE. This is why the
+      diffusion-weighted signal is compared with a \(b = 0\) image taken with the same TE, which divides out the
+      \(T_2\) decay.</p>
+    <p>Barriers (such as cell membranes) can stop the spins. They can be walls across x, which block motion along the
+      gradient; walls across y, which block motion across the gradient (like the walls of nerve fibers running along x);
+      or both, a square compartment that traps each spin.</p>
+    <p>The top left plot shows some of the spins, colored by their phase. The top right plot shows the magnetization
+      of the same spins in 3D, as on the Echo Formation page: one arrow per spin (colored by where the spin started in
+      x, from blue on the left to red on the right), the net magnetization (the signal) as the black arrow, and the
+      path of its tip. Step through time or press Play. (The simulation uses 10,000 spins, so the simulated signal
+      cannot go much below \(1/\sqrt{10000} = 0.01\), and it stops following \(e^{-bD}\) at very high b-values.
+      Only some of the spins are drawn.) The sliders update when released. Some things to try:</p>
+    <ol>
+      <li>Set \(D = 0\). What does the echo look like? Now increase \(D\).</li>
+      <li>Increase \(G\), \(\delta\) or \(\Delta\). Which one changes \(b\) the most? Does the measured signal follow \(e^{-bD}\)?</li>
+      <li>Watch the stripes of phase during the first lobe, and what the 180&deg; pulse does to them.</li>
+      <li>Choose walls across x. With the walls 40&nbsp;\(\mu\)m apart, does the signal change much? Now move them
+        closer, about 10&nbsp;\(\mu\)m. What happens to the apparent diffusion coefficient (ADC)?</li>
+      <li>With the walls close together, make \(\Delta\) longer. How does the ADC change, and why?</li>
+      <li>Now choose walls across y. Why does the signal not change? What does this mean for measuring nerve fibers,
+        and why do diffusion scans use gradients in several directions?</li>
+    </ol>
+    <div class="row">
+      <div class="controls" id="c1">
+        <div class="info" id="info1"></div>
+      </div>
+      <div class="plots">
+        <div class="plot half" id="pspins" style="height: 400px"></div>
+        <div class="plot half" id="pwheel" style="height: 400px"></div>
+        <div class="plot half" id="pseq" style="height: 280px"></div>
+        <div class="plot half" id="psig" style="height: 280px"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------
+// 1. Monte Carlo simulation of a pulsed gradient spin echo
+// ---------------------------------------------------------------
+// Units: time in ms, position in um, D in um^2/ms, G in mT/m.
+// gamma * G in rad/(um ms) for G in mT/m: 2.675e8 rad/s/T * 1e-3 T/m * 1e-6 m/um * 1e-3 s/ms
+const GAMMA_UM_MS = GAMMA * 1e-12;
+const DT = 0.1;          // time step [ms]
+const N_SIM = 10000;    // spins in the simulation
+const N_SHOW = 300;      // the most spins that can be drawn in the plots
+const T0 = 1;            // start of the first gradient lobe [ms]
+
+// Gaussian random numbers from a seed, so the same settings give the same spins
+// (Box-Muller: each pair of uniform numbers gives two Gaussian numbers; the second is kept for the next call.)
+function seeded_randn(seed) {
+  const rand = seededRandom(seed);
+  let spare = null;
+  return () => {
+    if (spare !== null) { const v = spare; spare = null; return v; }
+    const r = Math.sqrt(-2 * Math.log(1 - rand())), th = 2 * Math.PI * rand();
+    spare = r * Math.sin(th);
+    return r * Math.cos(th);
+  };
+}
+
+// Timing of the sequence: the 90 degree pulse at t = 0, the lobes [T0, T0 + delta] and [T0 + Delta, T0 + Delta + delta],
+// and the 180 degree pulse halfway between the lobes, so the echo is at TE = 2 * t180.
+// The 180 degree pulse lasts up to 1 ms (less if the gap between the lobes is shorter).
+function timing(delta, Delta) {
+  const t180 = (T0 + delta + T0 + Delta) / 2;
+  const T180 = Math.min(1, Delta - delta);
+  return { delta, Delta, t180, TE: 2 * t180, T180, p180: [t180 - T180 / 2, t180 + T180 / 2] };
+}
+
+// The applied gradient at time t (both lobes are positive; the 180 degree pulse makes the second one undo the first)
+function gradient(t, tm, G) {
+  const inLobe = (t >= T0 && t < T0 + tm.delta) || (t >= T0 + tm.Delta && t < T0 + tm.Delta + tm.delta);
+  return inLobe ? G : 0;
+}
+
+// Random walk of N spins in x and y. Each step is Gaussian with variance 2 D DT in each direction. Barriers are
+// walls a [um] apart across x, across y, or both (a square compartment), and the spins reflect off them. The
+// gradient is along x, so only x changes the phase, and y is followed only for the drawn spins. Returns the position and phase of the
+// drawn spins at every step, and the net signal of all spins.
+const START = 20;   // without barriers, spins start anywhere in +-START [um] (the size of the largest compartment)
+const VIEW = 45;    // the plot of the spins shows +-VIEW [um] in x and y
+function simulate(p) {
+  const tm = timing(p.delta, p.Delta);
+  const nt = Math.round(tm.TE / DT) + 1;
+  const randn = seeded_randn(12345), rand = seededRandom(678);
+  const sigma = Math.sqrt(2 * p.D * DT);
+  // Which directions have walls: 'x' = walls across x (at x = +-a/2), 'y' = walls across y, 'box' = both
+  const wall_x = p.barrier === 'x' || p.barrier === 'box', wall_y = p.barrier === 'y' || p.barrier === 'box';
+  const half_x = wall_x ? p.a / 2 : START, half_y = wall_y ? p.a / 2 : START;
+  const reflect = (v, half) => {   // reflect off the walls at +-half
+    while (v > half || v < -half) v = v > half ? 2 * half - v : -2 * half - v;
+    return v;
+  };
+  const x = Float64Array.from({ length: p.N }, () => (rand() - 0.5) * 2 * half_x);
+  const phi = new Float64Array(p.N);
+  const nshow = Math.min(N_SHOW, p.N);
+  const y = Float64Array.from({ length: nshow }, () => (rand() - 0.5) * 2 * half_y);
+  const show_x = [], show_y = [], show_phi = [], t = new Float64Array(nt);
+  const alpha = new Float64Array(nt);   // rotation of the 180 degree pulse so far (0 outside the pulse)
+  const sig_re = new Float64Array(nt), sig_im = new Float64Array(nt), sig_z = new Float64Array(nt);
+  let flipped = false, changed = true, sum_re = 1, sum_im = 0;
+  for (let n = 0; n < nt; n++) {
+    t[n] = n * DT;
+    // The 180 degree pulse rotates the magnetization about x: (Mx, My) -> (Mx, -My), so the phase is negated.
+    // While the pulse is on, the magnetization is part way around (alpha); at its end the phase is negated.
+    const [p0, p1] = tm.p180;
+    if (!flipped && t[n] >= p1 - 1e-9) {
+      for (let i = 0; i < p.N; i++) phi[i] = -phi[i];
+      flipped = true;
+      changed = true;
+    }
+    alpha[n] = t[n] >= p0 && t[n] < p1 ? Math.PI * (t[n] - p0) / (p1 - p0) : 0;
+    // Record the state at this time. Rotating about x by alpha takes (cos phi, sin phi, 0) to
+    // (cos phi, sin phi cos alpha, sin phi sin alpha).
+    show_x.push(Float64Array.from(x.subarray(0, nshow)));
+    show_y.push(Float64Array.from(y));
+    show_phi.push(Float64Array.from(phi.subarray(0, nshow)));
+    // The net magnetization. The phases only change while a gradient is on (or at the 180), so between the lobes
+    // the sum from the last step is reused.
+    if (changed) {
+      sum_re = 0; sum_im = 0;
+      for (let i = 0; i < p.N; i++) { sum_re += Math.cos(phi[i]); sum_im += Math.sin(phi[i]); }
+      sum_re /= p.N; sum_im /= p.N;
+      changed = false;
+    }
+    sig_re[n] = sum_re; sig_im[n] = sum_im * Math.cos(alpha[n]); sig_z[n] = sum_im * Math.sin(alpha[n]);
+    // Phase from the gradient during this step (at the position at the middle of the step), then move
+    const g = gradient(t[n] + DT / 2, tm, p.G);
+    if (g !== 0) changed = true;
+    for (let i = 0; i < p.N; i++) {
+      let xn = x[i] + sigma * randn();
+      if (wall_x) xn = reflect(xn, half_x);
+      phi[i] += GAMMA_UM_MS * g * 0.5 * (x[i] + xn) * DT;
+      x[i] = xn;
+    }
+    for (let i = 0; i < nshow; i++) {
+      y[i] += sigma * randn();
+      if (wall_y) y[i] = reflect(y[i], half_y);
+    }
+  }
+  // b-value in ms/um^2, then in s/mm^2 (1 ms/um^2 = 1e3 s/mm^2)
+  const gG = GAMMA_UM_MS * p.G;
+  const b = gG * gG * p.delta * p.delta * (p.Delta - p.delta / 3);
+  return { p, tm, nt, t, alpha, half_x, wall_x, wall_y, show_x, show_y, show_phi, sig_re, sig_im, sig_z, b, b_smm2: b * 1e3, nshow };
+}
+
+// ---------------------------------------------------------------
+// 1. Drawing
+// ---------------------------------------------------------------
+// A cyclic color scale for phase (hue goes around once from -pi to pi)
+const PHASE_COLORS = ['#e6194b', '#f58231', '#ffe119', '#3cb44b', '#42d4f4', '#4363d8', '#911eb4', '#e6194b']
+  .map((c, i, a) => [i / (a.length - 1), c]);
+const wrap = (v) => Math.atan2(Math.sin(v), Math.cos(v));   // -pi to pi
+
+function draw_spins(sim, n) {
+  const k = drawn();   // draw the first k spins
+  const xs = Array.from(sim.show_x[n].subarray(0, k)), ph = Array.from(sim.show_phi[n].subarray(0, k), wrap);
+  // The walls: lines across x (vertical), across y (horizontal), or both
+  const h = sim.p.a / 2, wall = { color: 'black', width: 3 };
+  const shapes = [];
+  if (sim.wall_x) for (const w of [-h, h]) shapes.push({ type: 'line', x0: w, x1: w, y0: -VIEW, y1: VIEW, line: wall });
+  if (sim.wall_y) for (const w of [-h, h]) shapes.push({ type: 'line', x0: -VIEW, x1: VIEW, y0: w, y1: w, line: wall });
+  plot('pspins', [{ x: xs, y: Array.from(sim.show_y[n].subarray(0, k)), mode: 'markers', hoverinfo: 'skip',
+                    marker: { size: 7, color: ph, cmin: -Math.PI, cmax: Math.PI, colorscale: PHASE_COLORS,
+                              colorbar: { title: 'Phase', thickness: 12, tickvals: [-Math.PI, 0, Math.PI], ticktext: ['−π', '0', 'π'] } } }],
+       { title: `Spins at t = ${sim.t[n].toFixed(1)} ms`, shapes, showlegend: false, margin: { l: 40, r: 10, t: 40, b: 50 },
+         xaxis: { title: 'x [&mu;m] (gradient direction)', range: [-VIEW, VIEW], autorange: false },
+         yaxis: { title: 'y [&mu;m]', range: [-VIEW, VIEW], autorange: false, scaleanchor: 'x' } });
+}
+
+// A solid 3D arrow from the origin to v: a cylinder (the stem) and a cone (the head), as on the Echo Formation page.
+// Adds its vertices, colors and triangles to mesh (a Plotly mesh3d trace).
+function add_arrow(mesh, v, stemRadius, headLength, headRadius, color) {
+  const L = Math.hypot(...v); if (L < 1e-6) return;
+  const d = v.map(c => c / L);
+  // two unit vectors u, w perpendicular to the arrow
+  const a = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  let u = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]];
+  const un = Math.hypot(...u); u = u.map(c => c / un);
+  const w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const h = Math.min(headLength, 0.5 * L), s = L - h;     // short arrows get a shorter head
+  const S = 12;                                          // sides around the circle
+  const point = (p) => { mesh.x.push(p[0]); mesh.y.push(p[1]); mesh.z.push(p[2]); mesh.vertexcolor.push(color); return mesh.x.length - 1; };
+  // a circle of S points of radius r, at distance t along the arrow
+  const ring = (t, r) => Array.from({ length: S }, (_, k) => {
+    const cs = r * Math.cos(2 * Math.PI * k / S), sn = r * Math.sin(2 * Math.PI * k / S);
+    return point([0, 1, 2].map(q => t * d[q] + cs * u[q] + sn * w[q]));
+  });
+  const tri = (i, j, k) => { mesh.i.push(i); mesh.j.push(j); mesh.k.push(k); };
+  const bottom = ring(0, stemRadius), top = ring(s, stemRadius), base = ring(s, headRadius);
+  const c0 = point([0, 0, 0]), cb = point(d.map(c => s * c)), tip = point(v);
+  for (let k = 0; k < S; k++) {
+    const k1 = (k + 1) % S;
+    tri(bottom[k], bottom[k1], top[k]); tri(top[k], bottom[k1], top[k1]);   // stem side
+    tri(c0, bottom[k1], bottom[k]);                                         // stem end cap
+    tri(cb, base[k], base[k1]);                                             // underside of the head
+    tri(base[k], tip, base[k1]);                                            // cone side
+  }
+}
+
+const new_mesh = (opacity) => ({ type: 'mesh3d', x: [], y: [], z: [], i: [], j: [], k: [], vertexcolor: [], opacity,
+                                 flatshading: false, hoverinfo: 'skip', lighting: { ambient: 0.6, diffuse: 0.6, specular: 0.2 } });
+
+// MATLAB's jet colormap, x in [0, 1] (as on the Echo Formation page)
+function jet(x) {
+  const c = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
+  return `rgb(${c(1.5 - Math.abs(4 * x - 3))},${c(1.5 - Math.abs(4 * x - 2))},${c(1.5 - Math.abs(4 * x - 1))})`;
+}
+
+// 3D view of the magnetization, as on the Echo Formation page: an arrow for each drawn spin (colored by where it
+// started in x, from blue on the left to red on the right), the net magnetization of all spins (black), and the
+// path of its tip
+function draw_magnetization(sim, n) {
+  const spins = new_mesh(0.6);
+  const x0 = sim.show_x[0], half = sim.half_x;
+  const ca = Math.cos(sim.alpha[n]), sa = Math.sin(sim.alpha[n]);   // rotation about x during the 180 degree pulse
+  sim.show_phi[n].subarray(0, drawn()).forEach((phi, i) =>
+    add_arrow(spins, [0.8 * Math.cos(phi), 0.8 * Math.sin(phi) * ca, 0.8 * Math.sin(phi) * sa], 0.02, 0.12, 0.05,
+              jet((x0[i] + half) / (2 * half))));
+  const net = new_mesh(1);
+  add_arrow(net, [sim.sig_re[n], sim.sig_im[n], sim.sig_z[n]], 0.035, 0.15, 0.08, 'black');
+  const axisLine = (p) => ({ type: 'scatter3d', mode: 'lines', x: [0, p[0]], y: [0, p[1]], z: [0, p[2]],
+                            line: { color: 'gray', width: 2, dash: 'dot' }, hoverinfo: 'skip' });
+  const ax = (t) => ({ title: t, range: [-1, 1], showbackground: false, zeroline: false });
+  plot('pwheel', [
+    axisLine([1, 0, 0]), axisLine([0, 1, 0]), axisLine([0, 0, 1]),
+    spins, net,
+    { type: 'scatter3d', mode: 'lines', x: Array.from(sim.sig_re.subarray(0, n + 1)), y: Array.from(sim.sig_im.subarray(0, n + 1)),
+      z: Array.from(sim.sig_z.subarray(0, n + 1)), line: { color: 'black', width: 2 }, hoverinfo: 'skip' },
+  ], { title: `Net magnetization |M| = ${Math.hypot(sim.sig_re[n], sim.sig_im[n]).toFixed(3)}`, showlegend: false,
+       margin: { l: 0, r: 0, t: 40, b: 0 }, uirevision: 'keep',   // keep the user's camera while animating
+       scene: { xaxis: ax('X'), yaxis: ax('Y'), zaxis: ax('Z'), aspectmode: 'cube',
+                camera: { eye: { x: 1.25, y: 1.25, z: 1.25 } } } });
+}
+
+// Sequence diagram (gradient vs time with the RF pulses marked) and signal vs time; both get a time cursor
+function draw_static(sim) {
+  const t = Array.from(sim.t), tm = sim.tm;
+  const g = t.map(v => gradient(v, tm, sim.p.G));
+  const cursor = { type: 'line', x0: 0, x1: 0, yref: 'paper', y0: 0, y1: 1, line: { color: 'red', width: 2 } };
+  const rf = [[0, '90&deg;'], [tm.t180, '180&deg;']];
+  const rfLines = rf.map(([x]) => ({ type: 'line', x0: x, x1: x, yref: 'paper', y0: 0, y1: 1, line: { color: '#c5050c', width: 1.5, dash: 'dot' } }));
+  const pulse = { type: 'rect', x0: tm.p180[0], x1: tm.p180[1], yref: 'paper', y0: 0, y1: 1, fillcolor: 'orange', opacity: 0.35, line: { width: 0 } };
+  const echo = { type: 'line', x0: tm.TE, x1: tm.TE, yref: 'paper', y0: 0, y1: 1, line: { color: '#2e7d32', width: 1.5, dash: 'dash' } };
+  const label = (x, text, color) => ({ x, yref: 'paper', y: 1, yanchor: 'bottom', text, showarrow: false, font: { color } });
+  // Fixed y range (the largest G on the slider is 80 mT/m), with Delta marked above the lobes
+  const ytop = 100, yDelta = 88;
+  // A horizontal line between the starts of the two lobes marks Delta
+  const DeltaLine = { type: 'line', x0: T0, x1: T0 + tm.Delta, y0: yDelta, y1: yDelta, line: { color: 'black', width: 1 } };
+  plot('pseq', [line(t, g, 'G', { line: { color: '#1f4fbf', width: 2 }, fill: 'tozeroy' })],
+       { title: '', shapes: [cursor, ...rfLines, pulse, echo, DeltaLine], showlegend: false, margin: { l: 60, r: 20, t: 30, b: 45 },
+         annotations: [...rf.map(([x, s]) => label(x, s, '#c5050c')), label(tm.TE, 'echo', '#2e7d32'),
+                       { x: T0 + tm.delta / 2, y: sim.p.G, yanchor: 'bottom', text: 'δ', showarrow: false },
+                       { x: T0 + tm.Delta / 2, y: yDelta, yanchor: 'bottom', text: 'Δ', showarrow: false }],
+         xaxis: { title: 'Time [ms]' }, yaxis: { title: 'G [mT/m]', range: [0, ytop], autorange: false } });
+  const mag = Array.from(sim.sig_re, (v, i) => Math.hypot(v, sim.sig_im[i]));
+  const expected = Math.exp(-sim.b * sim.p.D);
+  plot('psig', [line(t, mag, '|M|', { line: { color: 'black', width: 2.5 } }),
+                // The expected echo for free diffusion, as a dashed line across the whole time span
+                line([t[0], t[t.length - 1]], [expected, expected], 'e<sup>−bD</sup>', { line: { color: 'gray', width: 2, dash: 'dash' } })],
+       { shapes: [cursor, pulse, echo], margin: { l: 60, r: 20, t: 30, b: 45 },
+         legend: { x: 0, xanchor: 'left', y: 0, yanchor: 'bottom', bgcolor: 'rgba(255,255,255,0.8)' },
+         xaxis: { title: 'Time [ms]' }, yaxis: { title: '|M| / M<sub>0</sub>', range: [0, 1.05] } });
+}
+
+// ---------------------------------------------------------------
+// 1. Controls and animation
+// ---------------------------------------------------------------
+const c1 = {};
+c1.D      = addSlider('c1', { label: '\\(D\\) [\\(\\mu\\text{m}^2/\\text{ms}\\)]', min: 0, max: 3, step: 0.1, value: 2, live: false }, rebuild);
+c1.G      = addSlider('c1', { label: '\\(G\\) [mT/m]', min: 0, max: 80, step: 1, value: 25, live: false }, rebuild);
+c1.delta  = addSlider('c1', { label: '\\(\\delta\\) [ms]', min: 2, max: 40, step: 1, value: 20, live: false }, rebuild);
+c1.Delta  = addSlider('c1', { label: '\\(\\Delta\\) [ms]', min: 2, max: 100, step: 1, value: 40, live: false }, rebuild);
+c1.barrier = addSelect('c1', { label: 'Barriers (restricted diffusion)', options: [['none', 'None'],
+  ['x', 'Walls across x (block motion along the gradient)'], ['y', 'Walls across y (block motion across the gradient)'],
+  ['box', 'Both: a square compartment']], value: 'none' }, rebuild);
+c1.a      = addSlider('c1', { label: 'Distance between the walls [\\(\\mu\\)m]', min: 2, max: 40, step: 1, value: 40, live: false }, rebuild);
+c1.nshow  = addSlider('c1', { label: 'Number of spins drawn', min: 10, max: N_SHOW, step: 10, value: 100 }, show);
+c1.speed  = addSlider('c1', { label: 'Speed [steps per frame]', min: 1, max: 20, step: 1, value: 4 });
+c1.frame  = addSlider('c1', { label: 'Time step', min: 0, max: 1, step: 1, value: 0 }, () => { stop(); show(); });
+const play = addButton('c1', 'Play', () => (timer ? stop() : start()));
+$('c1').appendChild($('info1'));   // keep the text below the controls
+
+let sim, timer = null;
+const drawn = () => Math.min(Math.round(+c1.nshow.value), sim.nshow);
+const frame = () => Math.min(Math.round(+c1.frame.value), sim.nt - 1);
+
+function rebuild() {
+  // The second lobe cannot start before the first one ends
+  if (+c1.Delta.value < +c1.delta.value) { c1.Delta.value = c1.delta.value; c1.Delta.showValue(); }
+  c1.a.disabled = c1.barrier.value === 'none';
+  sim = simulate({ D: +c1.D.value, G: +c1.G.value, delta: +c1.delta.value, Delta: +c1.Delta.value,
+                   barrier: c1.barrier.value, a: +c1.a.value, N: N_SIM });
+  c1.frame.max = sim.nt - 1;
+  if (+c1.frame.value > sim.nt - 1) c1.frame.value = sim.nt - 1;
+  const S = Math.hypot(sim.sig_re[sim.nt - 1], sim.sig_im[sim.nt - 1]);
+  const adc = S > 0 && sim.b > 0 ? -Math.log(S) / sim.b : NaN;
+  $('info1').textContent = `b = ${sim.b_smm2.toFixed(0)} s/mm^2\nTE = ${sim.tm.TE.toFixed(1)} ms\n` +
+    `Echo: simulated S/S0 = ${S.toFixed(3)}\n      free diffusion e^(-bD) = ${Math.exp(-sim.b * sim.p.D).toFixed(3)}\n` +
+    `ADC = -ln(S/S0)/b = ${isFinite(adc) ? adc.toFixed(2) : '-'} um^2/ms`;
+  draw_static(sim);
+  show();
+}
+
+function show() {
+  const n = frame();
+  c1.frame.showValue();
+  draw_spins(sim, n);
+  draw_magnetization(sim, n);
+  for (const id of ['pseq', 'psig']) Plotly.relayout(id, { 'shapes[0].x0': sim.t[n], 'shapes[0].x1': sim.t[n] });
+}
+
+function start() {
+  if (frame() >= sim.nt - 1) c1.frame.value = 0;
+  play.textContent = 'Pause';
+  const tick = () => {
+    const n = Math.min(frame() + +c1.speed.value, sim.nt - 1);
+    c1.frame.value = n;
+    show();
+    if (n >= sim.nt - 1) stop(); else timer = requestAnimationFrame(tick);
+  };
+  timer = requestAnimationFrame(tick);
+}
+
+function stop() {
+  if (timer) cancelAnimationFrame(timer);
+  timer = null;
+  play.textContent = 'Play';
+}
+
+rebuild();
+</script>
+</body>
+</html>
