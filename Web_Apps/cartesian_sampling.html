@@ -23,7 +23,7 @@
   <ul>
     <li>See how gradients encode position in the phase of the spins, and how that fills k-space</li>
     <li>Understand the effect of changing readout parameters on images</li>
-    <li>Investigate the tradeoffs between choices of readout parameters</li>
+    <li>Investigate the trade-offs between choices of readout parameters</li>
   </ul>
 
   <section class="demo">
@@ -54,10 +54,10 @@
   </section>
 
   <section class="demo">
-    <h2>2. Visualization of 2D Spatial Encoding</h2>
+    <h2>2. Visualization of 2D spatial encoding</h2>
     <p>Gradients make the precession frequency depend on position, so each spin gains a phase that depends on where
       it is. After excitation, a spin at \((x, y)\) has the phase</p>
-    $$\phi(x, y, t) = -2\pi \left(k_x(t)\, x + k_y(t)\, y\right), \qquad k(t) = \bar{\gamma} \int_0^t G(\tau)\, d\tau .$$
+    $$\phi(x, y, t) = 2\pi \left(k_x(t)\, x + k_y(t)\, y\right), \qquad k(t) = \bar{\gamma} \int_0^t G(\tau)\, d\tau .$$
     <p>The receiver measures the sum of all the spins, \(s(t) = \sum_{x,y} m(x,y)\, e^{i\phi(x,y,t)}\), which is the Fourier
       transform of the object at the point \(\left(k_x(t), k_y(t)\right)\). Each phase encode, with its own \(G_y\), collects
       one line of k-space.</p>
@@ -105,8 +105,8 @@
       inverse FFT. Large matrices can take a second to update. Some experiments to try:</p>
     <ol>
       <li>Starting with the default parameters, make the \(\mathrm{BW}\) higher and lower. What are the effects, and which bandwidth would you choose?</li>
-      <li>Make \(k_\text{max}\) smaller in x and in y. What happens to the resolution and to the scan time?</li>
-      <li>Make \(\Delta k_y\) larger. What happens when the \(\mathrm{FOV}\) becomes smaller than the object?</li>
+      <li>Make the resolution coarser in x and in y (a smaller \(k_\text{max}\)). What happens to the image and to the scan time?</li>
+      <li>Make the \(\mathrm{FOV}\) in y smaller (a larger \(\Delta k_y\)). What happens when the \(\mathrm{FOV}\) becomes smaller than the object?</li>
       <li>Add noise, then try averages. How does SNR change with \(\mathrm{BW}\), resolution, and averaging?</li>
     </ol>
     <div class="row">
@@ -443,7 +443,7 @@ function draw_3d(sim, q, n, showPlane, Nd) {
     for (let c = 0; c < Nd; c++) {
       const a = in_object(sim.object, sim.diameter, pos[c], pos[r]);
       if (a <= 0) continue;   // no spin outside the object
-      const phi = -2 * Math.PI * (kx * xs[c] + ky * ys[r]);
+      const phi = 2 * Math.PI * (kx * xs[c] + ky * ys[r]);
       const v = [len * a * Math.cos(phi), len * a * Math.sin(phi), 0];
       // start the arrow so that it is centered on the spin position
       add_arrow(arrows, [xmm[c] - v[0] / 2, ymm[r] - v[1] / 2, 1], v, 0.05 * spacing, 0.18 * spacing, 0.12 * spacing, '#1f4fbf');
@@ -454,7 +454,7 @@ function draw_3d(sim, q, n, showPlane, Nd) {
     // Enough points for about 8 per cycle of the stripes (cycles across the FOV = |k| * FOV), at least 61
     const NP = Math.min(481, Math.max(61, Math.ceil(8 * Math.hypot(kx, ky) * sim.fov * Math.SQRT2) + 1));
     const gx = Array.from(linspace(-sim.fov / 2, sim.fov / 2, NP)), gy = gx;
-    const color = gy.map(y => gx.map(x => Math.cos(-2 * Math.PI * (kx * x + ky * y))));
+    const color = gy.map(y => gx.map(x => Math.cos(2 * Math.PI * (kx * x + ky * y))));
     traces.push({ type: 'surface', x: gx.map(v => v * 1e3), y: gy.map(v => v * 1e3),
                   z: gy.map(() => new Array(NP).fill(0)), surfacecolor: color, cmin: -1, cmax: 1,
                   colorscale: 'RdBu', reversescale: true, opacity: 0.55, showscale: true,
@@ -530,7 +530,7 @@ ce.Ns     = addSlider('cenc', { label: 'Spins drawn per side', min: 2, max: 16, 
 ce.object = addSelect('cenc', { label: 'Object', options: [['uniform', 'Uniform'], ['disk', 'Disk']], value: 'disk' }, rebuild);
 ce.diam   = addSlider('cenc', { label: 'Disk diameter [% of FOV]', min: 5, max: 100, step: 5, value: 70 }, rebuild);
 ce.plane  = addToggle('cenc', { label: 'Show \\(M_x = \\cos\\phi\\) under the spins', value: true }, show);
-ce.speed  = addSlider('cenc', { label: 'Speed [time steps per frame]', min: 1, max: 10, step: 1, value: 1 });
+ce.speed  = addSlider('cenc', { label: 'Speed [steps per frame]', min: 1, max: 10, step: 1, value: 1 });
 ce.pe     = addSlider('cenc', { label: 'Phase encode', min: 1, max: 1, step: 1, value: 1 }, () => { stop(); draw_waveforms(sim, pe()); show(); });
 ce.frame  = addSlider('cenc', { label: 'Time step', min: 0, max: 1, step: 1, value: 0 }, () => { stop(); show(); });
 const play = addButton('cenc', 'Play', () => (timer ? stop() : start()));
