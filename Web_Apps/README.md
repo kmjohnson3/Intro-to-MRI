@@ -63,7 +63,7 @@ with the browser's built-in `DecompressionStream`.
 
 - Each page keeps its physics in a single inline `<script>` at the bottom, using the same function names as the
   notebook (`make_spin_echo`, `generate_sinc`, `calc_2d_gradients`, `get_B`, ...).
-- `common/mri.js` holds the shared numerics: the Runge-Kutta and nutation Bloch solvers, an FFT, a Bessel
+- `common/mri.js` holds the shared numerics: the Runge–Kutta and nutation Bloch solvers, an FFT, a Bessel
   function, and a few numpy-like helpers.
 - `common/ui.js` creates sliders and toggles (`addSlider`, `addToggle`, ...), wraps Plotly (`plot`, `line`,
   `showImage`), draws the SVG timing diagrams (`newDiagram`), and typesets equations with KaTeX (`renderMath`).
@@ -75,6 +75,9 @@ Plain JavaScript (no frameworks, no modules) keeps every page working from `file
 
 ## Differences from the notebooks
 
+- **Bloch solvers:** a positive frequency offset turns the magnetization the same way (from M<sub>x</sub> toward
+  M<sub>y</sub>) in both solvers. The notebook's Runge–Kutta example adds the offset to B<sub>z</sub>, which turns it the
+  other way from its nutation solver.
 - **Selective RF:** the sinc pulse spans TBW zero crossings (`-TBW/2..TBW/2`), so its bandwidth is TBW/T as the text
   says. The notebook used `-TBW..TBW`, which doubles the bandwidth.
 - **Spin echo:** the off-resonance frequencies are symmetric about zero (`-ΔB0/2..ΔB0/2`). The notebook used

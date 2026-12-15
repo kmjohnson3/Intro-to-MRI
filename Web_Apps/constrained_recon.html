@@ -24,10 +24,10 @@
   <p><b>Objectives</b></p>
   <ul>
     <li>Reconstruct images using constrained reconstructions</li>
-    <li>Understand the tradeoffs and failure modes of constrained reconstructions</li>
+    <li>Understand the trade-offs and failure modes of constrained reconstructions</li>
     <li>Explore different regularization methods</li>
   </ul>
-  <div id="loading" class="note">Loading the k-space data&hellip;</div>
+  <div id="loading" class="note">Loading the k-space data (about 9 MB)&hellip;</div>
   <div id="nodata" class="warning" style="display:none">
     The data file <code>data/cs_multicoil.js</code> was not found. Create it once by running
     <code>python Web_Apps/tools/prepare_data.py --only cs</code> (needs numpy and h5py), then reload this page.
@@ -35,9 +35,10 @@
 
   <section class="demo">
     <h2>The reconstruction</h2>
-    <p><b>Subsampling.</b> The same options as on the <a href="recon_real_data.html">reconstruction page</a>:
-      a stride in y (larger \(\Delta k_y\)), a smaller \(k_\text{max}\) in x and y, and random sampling that
-      keeps this fraction of the k-space points (the central 5% is always kept). The random pattern is the same every
+    <p><b>Subsampling.</b> Like the <a href="recon_real_data.html">reconstruction page</a>:
+      a stride in y (larger \(\Delta k_y\)), a smaller \(k_\text{max}\) in x and y, and random sampling. Here
+      the random sampling keeps this fraction of the individual k-space points rather than whole lines, and always
+      keeps the center of k-space (within 5% of \(k_\text{max}\)). The random pattern is the same every
       time.</p>
     <p><b>Forward and adjoint model.</b> The forward model \(E\) multiplies the image by each coil's sensitivity map and
       Fourier transforms it. The adjoint \(E^H\) inverse Fourier transforms each coil and sums them, weighted by
@@ -469,7 +470,7 @@ async function start() {
 
   c2.iter = addSlider('c2', { label: 'Iterations per reconstruction', min: 10, max: 200, step: 10, value: 50 });
   addButton('c2', 'Compare sampling', () => run_compare('sampling'));
-  addButton('c2', 'Compare lamda', () => run_compare('lamda'));
+  addButton('c2', 'Compare λ', () => run_compare('lamda'));
   addButton('c2', 'Compare transforms', () => run_compare('transforms'));
   addButton('c2', 'Stop', () => { compareId++; $('status2').textContent = 'Stopped'; });
   $('c2').appendChild($('status2'));

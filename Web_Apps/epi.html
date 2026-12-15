@@ -38,7 +38,7 @@
       by the maximum off-resonance). The phantom is a grid of spins, and the signal of every sample is computed by
       summing over all of them, each with its own off-resonance phase:
       \(s(t) = \sum_{x,y} m(x,y)\, e^{i 2\pi (k_x(t) x + k_y(t) y)}\, e^{i 2\pi \Delta f(x,y)\, t}\). The image is then
-      reconstructed with an inverse Fourier transform (with a smooth window to reduce ringing), as if there were no
+      reconstructed with a Fourier transform that undoes this encoding (with a smooth window to reduce ringing), as if there were no
       off-resonance. A real object is continuous, so the simulation uses at least 4 spins per image pixel along the
       phase encoding direction, where the object is stretched and squeezed. (With one spin per pixel, spins that shift
       by part of a pixel leave gaps that show up as lines a real scan would not have.) Each update takes about
