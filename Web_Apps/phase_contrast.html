@@ -1,0 +1,660 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phase Contrast MRI</title>
+  <link rel="stylesheet" href="common/style.css">
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <script src="common/ui.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" onload="renderMath()"></script>
+  <script src="common/mri.js"></script>
+</head>
+<body>
+<header>
+  <a href="index.html">&larr; All apps</a>
+  <h1>Phase Contrast MRI</h1>
+</header>
+<main>
+  <p>In MRI the phase of each spin comes from the fields it has felt. For a spin that starts at \(x_0\) and moves with
+    velocity \(v\) and acceleration \(a\), \(x(t) = x_0 + vt + \tfrac{1}{2}at^2\), the phase from a gradient \(G(t)\) is</p>
+  $$\phi(t) = \gamma\,\Delta B_0\, t + \gamma\, x_0 M_0(t) + \gamma\, v\, M_1(t) + \gamma\,\frac{a}{2} M_2(t),
+    \qquad M_n(t) = \int_0^t G(t')\, t'^{\,n}\, dt'.$$
+  <p>The zeroth moment \(M_0\) is the position in k-space (\(k = \gamma M_0 / 2\pi\)), and the first moment \(M_1\)
+    makes the phase depend on velocity. Every gradient with a nonzero \(M_1\) encodes flow, whether we want it to or
+    not. Phase contrast MRI does it on purpose to measure blood velocity.</p>
+  <p><b>Objectives</b></p>
+  <ul>
+    <li>See how a bipolar gradient leaves static spins unchanged but gives moving spins a phase \(\gamma M_1 v\)</li>
+    <li>See how a range of velocities within a voxel (laminar flow) causes signal loss, and how flow compensation (\(M_1 = 0\))
+      prevents it</li>
+    <li>Measure velocity from the difference of two images, and see the trade-off between \(v_{enc}\), velocity
+      aliasing and noise</li>
+  </ul>
+
+  <section class="demo">
+    <h2>1. Encoding velocity with a bipolar gradient</h2>
+    <p>A bipolar gradient has two lobes of equal area and opposite sign, each of strength \(G\) and duration \(\tau\).
+      Its zeroth moment is zero at the end, so a static spin ends with no phase wherever it is. Its first moment is
+      not zero:</p>
+    $$M_0 = -G\tau + G\tau = 0, \qquad M_1 = \int_0^{\tau} (-G)\,t\,dt + \int_{\tau}^{2\tau} G\,t\,dt = G\tau^2,$$
+    <p>so a spin moving with velocity \(v\) ends with phase \(\phi = \gamma G \tau^2 v\). Flipping the signs of the
+      lobes flips the sign of \(M_1\). A tripolar gradient with lobes \(+G\), \(-G\) (twice as long) and \(+G\) has
+      both \(M_0 = 0\) and \(M_1 = 0\). This is <b>flow compensation</b>: moving spins also end with no phase.</p>
+    <p>The spins in a voxel do not all move at the same speed. Blood flow in a vessel is usually laminar: fastest at
+      the center and zero at the wall, with a parabolic profile. A voxel that holds a whole small vessel sees the
+      whole parabola, and a voxel at the wall of a large vessel sees a velocity that changes almost linearly across
+      it. The signal is the average over the voxel (of size \(L\), with the velocity \(v(y)\) changing across it):</p>
+    $$S(M_1) = \int \rho(v)\, e^{i\gamma M_1 v}\, dv = \frac{1}{L}\int_{-L/2}^{L/2} e^{i\gamma M_1 v(y)}\, dy.$$
+    <p>When the range of phases \(\gamma M_1 v\) across the voxel is small, the phase of \(S\) is close to
+      \(\gamma M_1 \bar v\) (\(\bar v\) is the mean velocity) and the signal is only a little smaller. As the
+      range grows, the spins cancel each other: the signal drops and its phase no longer tells us \(\bar v\). For a linear profile from 0 to \(v_{max}\),
+      \(|S| = |\sin(\theta/2)/(\theta/2)|\) with \(\theta = \gamma M_1 v_{max}\), which is zero when
+      \(\theta = 2\pi\). This is why blood vessels are often dark in MRI images, and why flow compensation makes
+      them bright.</p>
+    <p>The simulation follows 2,000 spins that start anywhere in a 2&nbsp;mm voxel and move along x (the gradient
+      direction) at constant velocity. The velocity depends on where a spin is in y: the same everywhere (uniform, or
+      plug, flow), rising linearly from 0 at the bottom of the voxel to \(v_{max}\) at the top (near a vessel
+      wall), or a parabola from 0 at the edges to \(v_{max}\) at the center (a whole small vessel). An optional
+      off-resonance \(\Delta f\) (the same for the whole voxel, for example from \(B_0\) inhomogeneity) adds the
+      phase \(2\pi \Delta f\, t\) to every spin. The top left plot shows some of the spins, colored by their phase,
+      with the voxel they started in shaded. The top right plot shows the magnetization of the same spins in 3D, as on the Diffusion
+      MRI page: one arrow per spin and the net magnetization (the signal) as the black arrow, with the path of its
+      tip. The bottom left plot shows the gradient and its first moment \(M_1(t)\). Step through time or press Play.
+      Some things to try:</p>
+    <ol>
+      <li>With uniform flow, set \(v_{max} = 0\). The phase stripes during the first lobe come from \(M_0\). What
+        happens to them during the second lobe?</li>
+      <li>Increase \(v_{max}\). How does the final phase change? Double \(\tau\): what happens to the phase, and why
+        does \(\tau\) matter more than \(G\)?</li>
+      <li>Increase \(v_{max}\) until the phase passes \(\pi\). Can you tell this velocity from a negative one?</li>
+      <li>Choose the parabolic profile. How do the moving spins show the profile, and what happens to the signal as
+        \(v_{max}\) increases? Now choose the flow-compensated gradient.</li>
+      <li>Choose the linear profile and find the \(v_{max}\) where the signal is zero. How does it compare with
+        \(v_{enc}\)?</li>
+      <li>Choose the reversed bipolar gradient. How could two measurements with opposite \(M_1\) be used to measure
+        velocity?</li>
+      <li>Add off-resonance. Can you still tell the velocity from the final phase? Compare the final phase with the
+        bipolar and the reversed bipolar gradients: what does their difference depend on?</li>
+    </ol>
+    <div class="row">
+      <div class="controls" id="c1">
+        <div class="info" id="info1"></div>
+      </div>
+      <div class="plots">
+        <div class="plot half" id="pspins" style="height: 400px"></div>
+        <div class="plot half" id="pwheel" style="height: 400px"></div>
+        <div class="plot half" id="pseq" style="height: 280px"></div>
+        <div class="plot half" id="psig" style="height: 280px"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="demo">
+    <h2>2. Phase contrast imaging of blood flow</h2>
+    <p>The phase of a real image has many other sources: off-resonance, susceptibility, the receive coil, and errors
+      in the spatial encoding. We call these the background phase \(\phi_0\). Phase contrast MRI takes two images that
+      are the same except for the first moment, \(+M_1\) and \(-M_1\). Assuming one velocity per pixel and no
+      acceleration, the phase difference cancels \(\phi_0\):</p>
+    $$\Delta\phi = (\phi_0 + \gamma M_1 v) - (\phi_0 - \gamma M_1 v) = 2\gamma M_1 v
+      \quad\Rightarrow\quad v = \frac{\Delta\phi}{2\gamma M_1} = \frac{\Delta\phi}{\pi}\, v_{enc}.$$
+    <p>Phase can only be measured from \(-\pi\) to \(\pi\). The <b>encoding velocity</b> \(v_{enc} = \pi / (2\gamma
+      M_1)\) is the velocity that gives \(\Delta\phi = \pi\). Faster velocities wrap around (alias) to the opposite
+      sign, so \(v_{enc}\) should be above the fastest velocity. But the phase noise \(\sigma_\phi\) is scaled by the
+      same factor, so a higher \(v_{enc}\) gives a noisier velocity:</p>
+    $$\sigma_v = \frac{\sigma_\phi}{\pi}\, v_{enc}, \qquad \sigma_\phi \propto \frac{\sigma_{\text{complex}}}{|I|},
+      \qquad \text{VNR} = \frac{v}{\sigma_v} = \frac{\pi\, v}{v_{enc}\, \sigma_\phi}.$$
+    <p>This simulation images a slice through an artery and a vein, with the flow through the slice. The blood flow is
+      laminar: the velocity is fastest at the center of each vessel and falls to zero at the wall (a parabola). The
+      artery's velocity changes over the heartbeat, and the vein's flows the other way, more slowly and steadily. Each
+      pixel is the complex average of a fine 0.25&nbsp;mm grid of spins inside it, plus complex Gaussian noise. (A real
+      pixel has a sinc-shaped point spread function, and smaller pixels are noisier; here the noise is the same in
+      every pixel.) The flow through each vessel is \(\text{Flow} = \int v\, dA\), summed over the pixels whose
+      centers are inside the vessel. Hover over the velocity image to read the velocity. Some things to try:</p>
+    <ol>
+      <li>Compare the two phase images and their difference. Where did the background phase go? Why is the phase
+        outside the body random?</li>
+      <li>Lower \(v_{enc}\) below the peak velocity and play the heartbeat. Where and when does the velocity wrap, and
+        what happens to the measured flow?</li>
+      <li>Raise \(v_{enc}\) to 200&nbsp;cm/s and look at the noise in the static tissue. Now lower it to 30&nbsp;cm/s.
+        Which \(v_{enc}\) would you choose to measure the slow flow in the vein?</li>
+      <li>Make the pixels large (3 or 4&nbsp;mm). How accurate is the flow now? With a low \(v_{enc}\), look at the
+        magnitude image at the edges of the artery: why does the signal drop there?</li>
+    </ol>
+    <div class="row">
+      <div class="controls" id="c2">
+        <div class="info" id="info2"></div>
+      </div>
+      <div class="plots">
+        <div class="plot half" id="pph1" style="height: 340px"></div>
+        <div class="plot half" id="pph2" style="height: 340px"></div>
+        <div class="plot half" id="pvel" style="height: 340px"></div>
+        <div class="plot half" id="pmag" style="height: 340px"></div>
+        <div class="plot half" id="pprof" style="height: 300px"></div>
+        <div class="plot half" id="pflow" style="height: 300px"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+// ---------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------
+// Gaussian random numbers from a seed, so the same settings give the same spins and noise
+// (Box-Muller: each pair of uniform numbers gives two Gaussian numbers; the second is kept for the next call.)
+function seeded_randn(seed) {
+  const rand = seededRandom(seed);
+  let spare = null;
+  return () => {
+    if (spare !== null) { const v = spare; spare = null; return v; }
+    const r = Math.sqrt(-2 * Math.log(1 - rand())), th = 2 * Math.PI * rand();
+    spare = r * Math.sin(th);
+    return r * Math.cos(th);
+  };
+}
+
+// A cyclic color scale for phase (hue goes around once from -pi to pi)
+const PHASE_COLORS = ['#e6194b', '#f58231', '#ffe119', '#3cb44b', '#42d4f4', '#4363d8', '#911eb4', '#e6194b']
+  .map((c, i, a) => [i / (a.length - 1), c]);
+const wrap = (v) => Math.atan2(Math.sin(v), Math.cos(v));   // -pi to pi
+const GRAY = [[0, 'black'], [1, 'white']];
+const PI_TICKS = { tickvals: [-Math.PI, 0, Math.PI], ticktext: ['−π', '0', 'π'] };
+
+// A solid 3D arrow from the origin to v: a cylinder (the stem) and a cone (the head), as on the Echo Formation page.
+// Adds its vertices, colors and triangles to mesh (a Plotly mesh3d trace).
+function add_arrow(mesh, v, stemRadius, headLength, headRadius, color) {
+  const L = Math.hypot(...v); if (L < 1e-6) return;
+  const d = v.map(c => c / L);
+  // two unit vectors u, w perpendicular to the arrow
+  const a = Math.abs(d[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  let u = [d[1] * a[2] - d[2] * a[1], d[2] * a[0] - d[0] * a[2], d[0] * a[1] - d[1] * a[0]];
+  const un = Math.hypot(...u); u = u.map(c => c / un);
+  const w = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+  const h = Math.min(headLength, 0.5 * L), s = L - h;     // short arrows get a shorter head
+  const S = 12;                                          // sides around the circle
+  const point = (p) => { mesh.x.push(p[0]); mesh.y.push(p[1]); mesh.z.push(p[2]); mesh.vertexcolor.push(color); return mesh.x.length - 1; };
+  // a circle of S points of radius r, at distance t along the arrow
+  const ring = (t, r) => Array.from({ length: S }, (_, k) => {
+    const cs = r * Math.cos(2 * Math.PI * k / S), sn = r * Math.sin(2 * Math.PI * k / S);
+    return point([0, 1, 2].map(q => t * d[q] + cs * u[q] + sn * w[q]));
+  });
+  const tri = (i, j, k) => { mesh.i.push(i); mesh.j.push(j); mesh.k.push(k); };
+  const bottom = ring(0, stemRadius), top = ring(s, stemRadius), base = ring(s, headRadius);
+  const c0 = point([0, 0, 0]), cb = point(d.map(c => s * c)), tip = point(v);
+  for (let k = 0; k < S; k++) {
+    const k1 = (k + 1) % S;
+    tri(bottom[k], bottom[k1], top[k]); tri(top[k], bottom[k1], top[k1]);   // stem side
+    tri(c0, bottom[k1], bottom[k]);                                         // stem end cap
+    tri(cb, base[k], base[k1]);                                             // underside of the head
+    tri(base[k], tip, base[k1]);                                            // cone side
+  }
+}
+
+const new_mesh = (opacity) => ({ type: 'mesh3d', x: [], y: [], z: [], i: [], j: [], k: [], vertexcolor: [], opacity,
+                                 flatshading: false, hoverinfo: 'skip', lighting: { ambient: 0.6, diffuse: 0.6, specular: 0.2 } });
+
+// MATLAB's jet colormap, x in [0, 1] (as on the Echo Formation page)
+function jet(x) {
+  const c = (v) => Math.round(255 * Math.min(1, Math.max(0, v)));
+  return `rgb(${c(1.5 - Math.abs(4 * x - 3))},${c(1.5 - Math.abs(4 * x - 2))},${c(1.5 - Math.abs(4 * x - 1))})`;
+}
+
+// ---------------------------------------------------------------
+// 1. Spins moving through a bipolar gradient
+// ---------------------------------------------------------------
+// Units: time in ms, position in mm, velocity in cm/s, G in mT/m. The moments are kept in SI units
+// (M0 in T s/m, M1 in T s^2/m) so the phase is simply gamma * (x0 * M0 + v * M1) with x0 in m and v in m/s.
+const DT1 = 0.05;      // time step [ms]
+const T0_1 = 0.5;      // the gradient starts at 0.5 ms (the excitation is at t = 0)
+const VOXEL = 2;       // the spins start anywhere in a VOXEL x VOXEL [mm] square
+const N1 = 2000;       // spins in the simulation
+const N_SHOW1 = 300;   // the most spins that can be drawn
+const V_LIMIT = 150;   // the largest velocity on the slider [cm/s]
+
+// Gradient waveforms as a list of lobes: [sign, duration in units of tau]
+const WAVEFORMS = {
+  bipolar:  [[-1, 1], [1, 1]],            // M1 = +G tau^2
+  reverse:  [[1, 1], [-1, 1]],            // M1 = -G tau^2
+  flowcomp: [[1, 1], [-1, 2], [1, 1]],    // M0 = 0 and M1 = 0
+};
+
+// The gradient [mT/m] at time t [ms]
+function gradient1(t, p) {
+  let start = T0_1;
+  for (const [sign, n] of WAVEFORMS[p.wave]) {
+    const end = start + n * p.tau;
+    if (t >= start && t < end) return sign * p.G;
+    start = end;
+  }
+  return 0;
+}
+
+// The velocity [cm/s] of a spin at height y [mm] in the voxel (y from -VOXEL/2 to VOXEL/2)
+function velocity_profile(y, p) {
+  const u = y / (VOXEL / 2);   // -1 to 1
+  if (p.profile === 'linear') return p.vmax * (u + 1) / 2;        // 0 at the bottom, vmax at the top
+  if (p.profile === 'parabolic') return p.vmax * (1 - u * u);     // 0 at the edges, vmax at the center
+  return p.vmax;                                                  // uniform (plug) flow
+}
+
+function simulate1(p) {
+  const Tw = WAVEFORMS[p.wave].reduce((s, [, n]) => s + n * p.tau, 0);   // length of the waveform [ms]
+  const nt = Math.round((T0_1 + Tw + 1) / DT1) + 1;
+  const t = new Float64Array(nt), g = new Float64Array(nt), M0 = new Float64Array(nt), M1 = new Float64Array(nt);
+  // The moments, step by step. The gradient is constant during each step (the lobes start and end on the time
+  // grid), so the midpoint rule gives the exact integrals.
+  for (let n = 0; n < nt; n++) {
+    t[n] = n * DT1;
+    g[n] = gradient1(t[n] + DT1 / 2, p);   // the gradient during the step that starts at t[n]
+    if (n + 1 < nt) {
+      const gSI = g[n] * 1e-3, dt = DT1 * 1e-3, tm = (t[n] + DT1 / 2) * 1e-3;
+      M0[n + 1] = M0[n] + gSI * dt;
+      M1[n + 1] = M1[n] + gSI * tm * dt;
+    }
+  }
+  // The spins: start position (x0, y0) [mm] and velocity [cm/s] along x
+  const rand = seededRandom(1);
+  const x0 = Float64Array.from({ length: p.N }, () => (rand() - 0.5) * VOXEL);
+  const y0 = Float64Array.from({ length: p.N }, () => (rand() - 0.5) * VOXEL);
+  const vel = y0.map(y => velocity_profile(y, p));
+  // phi = gamma (x0 M0 + v M1), with x0 in m (1 mm = 1e-3 m) and v in m/s (1 cm/s = 0.01 m/s)
+  // plus 2 pi df t from the off-resonance df [Hz] (t in s), the same for every spin
+  const phase = (i, n) => GAMMA * (x0[i] * 1e-3 * M0[n] + vel[i] * 0.01 * M1[n]) + 2 * Math.PI * p.df * t[n] * 1e-3;
+  // The net signal (the average of all the spins) at each time
+  const sig_re = new Float64Array(nt), sig_im = new Float64Array(nt);
+  for (let n = 0; n < nt; n++) {
+    let re = 0, im = 0;
+    for (let i = 0; i < p.N; i++) { const ph = phase(i, n); re += Math.cos(ph); im += Math.sin(ph); }
+    sig_re[n] = re / p.N; sig_im[n] = im / p.N;
+  }
+  // The x range of the plot: as far as a spin at the fastest velocity on the slider (V_LIMIT, either direction)
+  // goes by the end, so the range does not change with the velocity (1 cm/s = 0.01 mm/ms)
+  const nshow = Math.min(N_SHOW1, p.N), reach = VOXEL / 2 + V_LIMIT * 0.01 * t[nt - 1];
+  const kv = GAMMA * M1[nt - 1] * 0.01;   // phase per cm/s at the end [rad/(cm/s)]
+  const vmean = vel.reduce((s, v) => s + v, 0) / p.N;
+  return { p, nt, t, g, M0, M1, x0, y0, vel, phase, sig_re, sig_im, nshow, xrange: [-reach - 0.3, reach + 0.3],
+           kv, vmean,
+           venc: Math.abs(kv) > 1e-12 ? Math.PI / (2 * Math.abs(kv)) : Infinity };
+}
+
+// ---------------------------------------------------------------
+// 1. Drawing
+// ---------------------------------------------------------------
+function draw_spins(sim, n) {
+  const k = drawn1(), xs = [], ys = [], ph = [];
+  for (let i = 0; i < k; i++) {
+    xs.push(sim.x0[i] + sim.vel[i] * 0.01 * sim.t[n]);
+    ys.push(sim.y0[i]);
+    ph.push(wrap(sim.phase(i, n)));
+  }
+  const voxel = { type: 'rect', x0: -VOXEL / 2, x1: VOXEL / 2, y0: -VOXEL / 2, y1: VOXEL / 2,
+                  fillcolor: 'rgba(0,0,0,0.07)', line: { color: 'gray', width: 1, dash: 'dot' } };
+  plot('pspins', [{ x: xs, y: ys, mode: 'markers', hoverinfo: 'skip',
+                    marker: { size: 7, color: ph, cmin: -Math.PI, cmax: Math.PI, colorscale: PHASE_COLORS,
+                              colorbar: { title: 'Phase', thickness: 12, ...PI_TICKS } } }],
+       { title: `Spins at t = ${sim.t[n].toFixed(2)} ms`, shapes: [voxel], showlegend: false,
+         margin: { l: 50, r: 10, t: 40, b: 50 },
+         xaxis: { title: 'x [mm] (gradient and flow direction)', range: sim.xrange, autorange: false },
+         yaxis: { title: 'y [mm]', range: [-VOXEL / 2 - 0.3, VOXEL / 2 + 0.3], autorange: false } });
+}
+
+// 3D view of the magnetization: an arrow for each drawn spin, the net magnetization of all spins (black), and the
+// path of its tip. The arrows are colored by velocity (slowest blue, fastest red) or by starting position in x.
+function draw_magnetization(sim, n) {
+  const k = drawn1(), byVel = c1.color.value === 'v';
+  const key = byVel ? sim.vel : sim.x0;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < k; i++) { lo = Math.min(lo, key[i]); hi = Math.max(hi, key[i]); }
+  const spins = new_mesh(0.6);
+  for (let i = 0; i < k; i++) {
+    const phi = sim.phase(i, n);
+    add_arrow(spins, [0.8 * Math.cos(phi), 0.8 * Math.sin(phi), 0], 0.02, 0.12, 0.05,
+              jet(hi - lo > 1e-9 ? (key[i] - lo) / (hi - lo) : 0.5));
+  }
+  const net = new_mesh(1);
+  add_arrow(net, [sim.sig_re[n], sim.sig_im[n], 0], 0.035, 0.15, 0.08, 'black');
+  const axisLine = (p) => ({ type: 'scatter3d', mode: 'lines', x: [0, p[0]], y: [0, p[1]], z: [0, p[2]],
+                            line: { color: 'gray', width: 2, dash: 'dot' }, hoverinfo: 'skip' });
+  const ax = (t) => ({ title: t, range: [-1, 1], showbackground: false, zeroline: false });
+  plot('pwheel', [
+    axisLine([1, 0, 0]), axisLine([0, 1, 0]), axisLine([0, 0, 1]),
+    spins, net,
+    { type: 'scatter3d', mode: 'lines', x: Array.from(sim.sig_re.subarray(0, n + 1)), y: Array.from(sim.sig_im.subarray(0, n + 1)),
+      z: new Array(n + 1).fill(0), line: { color: 'black', width: 2 }, hoverinfo: 'skip' },
+  ], { title: `Net magnetization |M| = ${Math.hypot(sim.sig_re[n], sim.sig_im[n]).toFixed(3)}`, showlegend: false,
+       margin: { l: 0, r: 0, t: 40, b: 0 }, uirevision: 'keep',   // keep the user's camera while animating
+       scene: { xaxis: ax('X'), yaxis: ax('Y'), zaxis: ax('Z'), aspectmode: 'cube',
+                camera: { eye: { x: 1.25, y: 1.25, z: 1.25 } } } });
+}
+
+// The gradient with its first moment, and the signal (magnitude and phase); both get a time cursor
+function draw_static1(sim) {
+  const t = Array.from(sim.t);
+  const cursor = { type: 'line', x0: 0, x1: 0, yref: 'paper', y0: 0, y1: 1, line: { color: 'red', width: 2 } };
+  const M1 = Array.from(sim.M1, v => v * 1e9);   // T s^2/m -> mT ms^2/m
+  const m1max = Math.max(1, ...M1.map(Math.abs)) * 1.15;
+  plot('pseq', [line(t, sim.g, 'G', { line: { color: '#1f4fbf', width: 2, shape: 'hv' }, fill: 'tozeroy' }),
+                line(t, M1, 'M<sub>1</sub>', { line: { color: '#e07000', width: 2.5 }, yaxis: 'y2' })],
+       { shapes: [cursor], margin: { l: 60, r: 60, t: 30, b: 45 },
+         legend: { x: 0, xanchor: 'left', y: 1, yanchor: 'top', bgcolor: 'rgba(255,255,255,0.8)' },
+         xaxis: { title: 'Time [ms]' },
+         yaxis: { title: 'G [mT/m]', range: [-45, 45], autorange: false },   // the largest G on the slider is 40
+         yaxis2: { title: 'M<sub>1</sub> [mT ms<sup>2</sup>/m]', overlaying: 'y', side: 'right', range: [-m1max, m1max],
+                   autorange: false, showgrid: false, titlefont: { color: '#e07000' }, tickfont: { color: '#e07000' } } });
+  const mag = Array.from(sim.sig_re, (v, i) => Math.hypot(v, sim.sig_im[i]));
+  const ph = Array.from(sim.sig_re, (v, i) => Math.atan2(sim.sig_im[i], v));
+  plot('psig', [line(t, mag, '|M|', { line: { color: 'black', width: 2.5 } }),
+                line(t, ph, 'Phase', { line: { color: '#1f4fbf', width: 2 }, yaxis: 'y2' })],
+       { shapes: [cursor], margin: { l: 60, r: 60, t: 40, b: 45 },   // the legend is a row above the plot
+         xaxis: { title: 'Time [ms]' }, yaxis: { title: '|M| / M<sub>0</sub>', range: [0, 1.05] },
+         yaxis2: { title: 'Phase [rad]', overlaying: 'y', side: 'right', range: [-Math.PI - 0.2, Math.PI + 0.2], autorange: false,
+                   showgrid: false, ...PI_TICKS, titlefont: { color: '#1f4fbf' }, tickfont: { color: '#1f4fbf' } } });
+}
+
+// ---------------------------------------------------------------
+// 1. Controls and animation
+// ---------------------------------------------------------------
+const c1 = {};
+c1.wave  = addSelect('c1', { label: 'Gradient', options: [['bipolar', 'Bipolar (−G, +G): M₁ > 0'],
+  ['reverse', 'Bipolar reversed (+G, −G): M₁ < 0'], ['flowcomp', 'Flow compensated (+G, −2G, +G): M₁ = 0']],
+  value: 'bipolar' }, rebuild1);
+c1.G     = addSlider('c1', { label: '\\(G\\) [mT/m]', min: 0, max: 40, step: 1, value: 10, live: false }, rebuild1);
+c1.tau   = addSlider('c1', { label: '\\(\\tau\\) (lobe duration) [ms]', min: 0.2, max: 3, step: 0.1, value: 1, live: false }, rebuild1);
+c1.profile = addSelect('c1', { label: 'Velocity profile across the voxel (in y)', options: [['uniform', 'Uniform (plug flow)'],
+  ['linear', 'Linear (at a vessel wall)'], ['parabolic', 'Parabolic (laminar flow, a whole vessel)']], value: 'uniform' }, rebuild1);
+c1.vmax  = addSlider('c1', { label: 'Maximum velocity \\(v_{max}\\) [cm/s]', min: -V_LIMIT, max: V_LIMIT, step: 5, value: 30, live: false }, rebuild1);
+c1.df    = addSlider('c1', { label: 'Off-resonance \\(\\Delta f\\) [Hz]', min: -250, max: 250, step: 5, value: 0, live: false }, rebuild1);
+c1.color = addSelect('c1', { label: 'Color the arrows by', options: [['v', 'Velocity'], ['x', 'Starting position in x']],
+                             value: 'v' }, () => show1());
+c1.nshow = addSlider('c1', { label: 'Number of spins drawn', min: 10, max: N_SHOW1, step: 10, value: 100 }, () => show1());
+c1.speed = addSlider('c1', { label: 'Speed [steps per frame]', min: 1, max: 10, step: 1, value: 2 });
+c1.frame = addSlider('c1', { label: 'Time step', min: 0, max: 1, step: 1, value: 0 }, () => { stop1(); show1(); });
+const play1 = addButton('c1', 'Play', () => (timer1 ? stop1() : start1()));
+$('c1').appendChild($('info1'));   // keep the text below the controls
+
+let sim1, timer1 = null;
+const drawn1 = () => Math.min(Math.round(+c1.nshow.value), sim1.nshow);
+const frame1 = () => Math.min(Math.round(+c1.frame.value), sim1.nt - 1);
+
+function rebuild1() {
+  sim1 = simulate1({ wave: c1.wave.value, G: +c1.G.value, tau: +c1.tau.value, profile: c1.profile.value, vmax: +c1.vmax.value, df: +c1.df.value, N: N1 });
+  c1.frame.max = sim1.nt - 1;
+  if (+c1.frame.value > sim1.nt - 1) c1.frame.value = sim1.nt - 1;
+  const n = sim1.nt - 1, S = Math.hypot(sim1.sig_re[n], sim1.sig_im[n]), ph = Math.atan2(sim1.sig_im[n], sim1.sig_re[n]);
+  const deg = (r) => (r * 180 / Math.PI).toFixed(0);
+  $('info1').textContent =
+    `M1 = ${(sim1.M1[n] * 1e9).toFixed(2)} mT ms^2/m\n` +
+    `gamma M1 = ${deg(sim1.kv)} deg per cm/s\n` +
+    `venc (for +-M1) = ${isFinite(sim1.venc) ? sim1.venc.toFixed(1) + ' cm/s' : 'infinite'}\n` +
+    `Mean velocity = ${sim1.vmean.toFixed(1)} cm/s\n` +
+    `At the end (t = ${sim1.t[n].toFixed(2)} ms):\n  phase = ${ph.toFixed(2)} rad (${deg(ph)} deg)\n` +
+    `  from off-resonance: ${wrap(2 * Math.PI * sim1.p.df * sim1.t[n] * 1e-3).toFixed(2)} rad\n` +
+    `  |S| = ${S.toFixed(3)}`;
+  draw_static1(sim1);
+  show1();
+}
+
+function show1() {
+  const n = frame1();
+  c1.frame.showValue();
+  draw_spins(sim1, n);
+  draw_magnetization(sim1, n);
+  for (const id of ['pseq', 'psig']) Plotly.relayout(id, { 'shapes[0].x0': sim1.t[n], 'shapes[0].x1': sim1.t[n] });
+}
+
+function start1() {
+  if (frame1() >= sim1.nt - 1) c1.frame.value = 0;
+  play1.textContent = 'Pause';
+  const tick = () => {
+    if (!timer1) return;   // paused
+    const n = Math.min(frame1() + +c1.speed.value, sim1.nt - 1);
+    c1.frame.value = n;
+    show1();
+    if (n >= sim1.nt - 1) stop1(); else timer1 = requestAnimationFrame(tick);
+  };
+  timer1 = requestAnimationFrame(tick);
+}
+
+function stop1() {
+  if (timer1) cancelAnimationFrame(timer1);
+  timer1 = null;
+  play1.textContent = 'Play';
+}
+
+// ---------------------------------------------------------------
+// 2. Phase contrast imaging of an artery and a vein
+// ---------------------------------------------------------------
+// Units: position in mm, velocity in cm/s, time in ms. The two images are encoded with +M1 and -M1, where
+// gamma M1 = pi / (2 venc), so image 1 has phase phi0 + (pi/2) v/venc and image 2 has phi0 - (pi/2) v/venc.
+const FOV = 96;            // field of view [mm]
+const NF = 384;            // the fine grid of spins (0.25 mm); each pixel averages a block of it
+const DF = FOV / NF;
+const R_BODY = 44;         // radius of the body [mm]
+const VESSELS = [ { name: 'Artery', x: -18, y: 0, r: 8, color: '#c5050c' },
+                  { name: 'Vein',   x: 18,  y: 0, r: 10, color: '#1f4fbf' } ];
+const RR = 1000;           // length of the heartbeat [ms]
+const NFRAMES = 20;        // cardiac frames (50 ms apart)
+const VEIN_PEAK = -25;     // peak velocity at the center of the vein [cm/s] (flowing the other way)
+
+// The artery's velocity over the heartbeat, as a fraction of its peak: a fast rise in systole, a little
+// backflow, and slow flow in diastole
+function artery_waveform(t) {
+  const g = (c, w) => Math.exp(-(((t - c) / w) ** 2));
+  return 0.05 + 0.95 * g(200, 75) - 0.15 * g(380, 35) + 0.12 * g(500, 60);
+}
+const vein_waveform = (t) => 0.85 + 0.15 * Math.cos(2 * Math.PI * (t - 600) / RR);
+
+// Background phase (from off-resonance, susceptibility and the coil): a smooth function that wraps a few times
+const background_phase = (x, y) => 1.2 * Math.PI * x / R_BODY + 2 * Math.PI * (x * x + y * y) / (R_BODY * R_BODY);
+
+// The fine grid: for each spin, its background phase and which tissue it is in
+// (0 = outside the body, 1 = static tissue, 2 = artery, 3 = vein), and its laminar profile 1 - r^2/R^2 in a vessel
+const fine = (() => {
+  const phi0 = new Float64Array(NF * NF), kind = new Int8Array(NF * NF), profile = new Float64Array(NF * NF);
+  for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) {
+    const x = -FOV / 2 + (i + 0.5) * DF, y = -FOV / 2 + (j + 0.5) * DF, q = j * NF + i;
+    phi0[q] = background_phase(x, y);
+    if (x * x + y * y > R_BODY * R_BODY) continue;
+    kind[q] = 1;
+    VESSELS.forEach((V, m) => {
+      const r2 = ((x - V.x) ** 2 + (y - V.y) ** 2) / (V.r * V.r);
+      if (r2 < 1) { kind[q] = 2 + m; profile[q] = 1 - r2; }
+    });
+  }
+  return { phi0, kind, profile };
+})();
+
+// Pixels of size res [mm]: the summed signal of the static spins in each pixel (it is the same in both images and
+// every frame), the list of vessel spins, and the pixels used to measure the flow (centers inside each vessel)
+function make_pixels(res) {
+  const k = Math.round(res / DF), N = NF / k, w = 1 / (k * k);
+  const static_re = new Float64Array(N * N), static_im = new Float64Array(N * N), nstatic = new Int32Array(N * N);
+  const vpix = [], vphi0 = [], vel_scale = [], vves = [];
+  for (let j = 0; j < NF; j++) for (let i = 0; i < NF; i++) {
+    const q = j * NF + i, pix = Math.floor(j / k) * N + Math.floor(i / k);
+    if (fine.kind[q] === 1) {
+      static_re[pix] += w * Math.cos(fine.phi0[q]); static_im[pix] += w * Math.sin(fine.phi0[q]); nstatic[pix]++;
+    } else if (fine.kind[q] >= 2) {
+      vpix.push(pix); vphi0.push(fine.phi0[q]); vel_scale.push(fine.profile[q]); vves.push(fine.kind[q] - 2);
+    }
+  }
+  const centers = Float64Array.from({ length: N }, (_, i) => -FOV / 2 + (i + 0.5) * res);
+  const roi = VESSELS.map(V => {
+    const list = [];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++)
+      if ((centers[i] - V.x) ** 2 + (centers[j] - V.y) ** 2 < V.r * V.r) list.push(j * N + i);
+    return list;
+  });
+  // Pixels with only static tissue, to measure the velocity noise
+  const tissue = [];
+  for (let q = 0; q < N * N; q++) if (nstatic[q] === k * k) tissue.push(q);
+  return { res, k, N, w, static_re, static_im, vpix, vphi0, vel_scale, vves, centers, roi, tissue };
+}
+
+// Simulate both images at every cardiac frame, and the velocity from their phase difference
+function simulate2(p, px) {
+  const N = px.N, frames = [];
+  const flow = VESSELS.map(() => new Float64Array(NFRAMES)), true_flow = VESSELS.map(() => new Float64Array(NFRAMES));
+  const area = (px.res / 10) ** 2;   // pixel area [cm^2], so velocity [cm/s] x area = flow [mL/s]
+  for (let f = 0; f < NFRAMES; f++) {
+    const t = f * RR / NFRAMES;
+    const peak = [p.vpeak * artery_waveform(t), VEIN_PEAK * vein_waveform(t)];   // center velocity of each vessel
+    const img = [+1, -1].map((sign, m) => {
+      const re = Float64Array.from(px.static_re), im = Float64Array.from(px.static_im);
+      for (let s = 0; s < px.vpix.length; s++) {
+        const v = peak[px.vves[s]] * px.vel_scale[s];
+        const ph = px.vphi0[s] + sign * (Math.PI / 2) * v / p.venc;   // phi0 +- gamma M1 v
+        re[px.vpix[s]] += px.w * Math.cos(ph); im[px.vpix[s]] += px.w * Math.sin(ph);
+      }
+      // Complex Gaussian noise (a different, but repeatable, noise in each image and frame)
+      const randn = seeded_randn(1000 + 2 * f + m);
+      for (let q = 0; q < N * N; q++) { re[q] += p.noise * randn(); im[q] += p.noise * randn(); }
+      return { re, im };
+    });
+    const [a, b] = img;
+    const ph1 = new Float64Array(N * N), ph2 = new Float64Array(N * N), vel = new Float64Array(N * N), mag = new Float64Array(N * N);
+    for (let q = 0; q < N * N; q++) {
+      ph1[q] = Math.atan2(a.im[q], a.re[q]);
+      ph2[q] = Math.atan2(b.im[q], b.re[q]);
+      // The phase difference, angle(I1 conj(I2)), is between -pi and pi, so v is between -venc and venc
+      const dphi = Math.atan2(a.im[q] * b.re[q] - a.re[q] * b.im[q], a.re[q] * b.re[q] + a.im[q] * b.im[q]);
+      vel[q] = dphi / Math.PI * p.venc;
+      mag[q] = Math.hypot(a.re[q], a.im[q]);
+    }
+    VESSELS.forEach((V, m) => {
+      flow[m][f] = px.roi[m].reduce((s, q) => s + vel[q] * area, 0);
+      true_flow[m][f] = peak[m] * Math.PI * (V.r / 10) ** 2 / 2;   // the mean of a parabola is half its peak
+    });
+    frames.push({ t, peak, ph1, ph2, vel, mag });
+  }
+  return { p, px, frames, flow, true_flow };
+}
+
+// ---------------------------------------------------------------
+// 2. Drawing
+// ---------------------------------------------------------------
+function draw_image(id, z, title, zmin, zmax, colorbar, hover) {
+  const px = sim2.px, c = Array.from(px.centers);
+  plot(id, [{ type: 'heatmap', z: to2D(z, px.N, px.N), x: c, y: c, zmin, zmax, colorscale: GRAY, zsmooth: false,
+              colorbar: Object.assign({ thickness: 12 }, colorbar),
+              hoverinfo: hover ? undefined : 'skip', hovertemplate: hover ? hover + '<extra></extra>' : undefined }],
+       { title, margin: { l: 10, r: 10, t: 40, b: 10 },
+         xaxis: { visible: false, range: [-FOV / 2, FOV / 2], autorange: false },
+         yaxis: { visible: false, range: [-FOV / 2, FOV / 2], autorange: false, scaleanchor: 'x' } });
+}
+
+function draw_profile(fr) {
+  const px = sim2.px, p = sim2.p, j = Math.floor(px.N / 2), y = px.centers[j];
+  // The true velocity along the row of pixels at height y, on the fine grid
+  const xs = Array.from({ length: NF }, (_, i) => -FOV / 2 + (i + 0.5) * DF);
+  const vtrue = xs.map(x => {
+    for (let m = 0; m < VESSELS.length; m++) {
+      const V = VESSELS[m], r2 = ((x - V.x) ** 2 + (y - V.y) ** 2) / (V.r * V.r);
+      if (r2 < 1) return fr.peak[m] * (1 - r2);
+    }
+    return 0;
+  });
+  const vmeas = Array.from(fr.vel.subarray(j * px.N, (j + 1) * px.N));
+  const top = 1.1 * Math.max(p.vpeak, p.venc, -VEIN_PEAK);
+  const venc = (s) => ({ type: 'line', x0: -FOV / 2, x1: FOV / 2, y0: s * p.venc, y1: s * p.venc, line: { color: 'gray', width: 1.5, dash: 'dash' } });
+  plot('pprof', [line(xs, vtrue, 'true', { line: { color: 'black', width: 2 } }),
+                 line(px.centers, vmeas, 'measured', { line: { color: '#c5050c', width: 2, shape: 'hvh' } })],
+       { title: `Velocity across the vessels (y = ${y.toFixed(1)} mm)`, shapes: [venc(1), venc(-1)],
+         margin: { l: 60, r: 20, t: 50, b: 45 },
+         annotations: [{ x: FOV / 2, y: p.venc, xanchor: 'right', yanchor: 'bottom', text: '+v<sub>enc</sub>', showarrow: false, font: { color: 'gray' } },
+                       { x: FOV / 2, y: -p.venc, xanchor: 'right', yanchor: 'top', text: '−v<sub>enc</sub>', showarrow: false, font: { color: 'gray' } }],
+         xaxis: { title: 'x [mm]', range: [-FOV / 2, FOV / 2] },
+         yaxis: { title: 'Velocity [cm/s]', range: [-top, top], autorange: false } });
+}
+
+function draw_flow() {
+  const t = sim2.frames.map(f => f.t);
+  const cursor = { type: 'line', x0: 0, x1: 0, yref: 'paper', y0: 0, y1: 1, line: { color: 'red', width: 2 } };
+  const traces = [];
+  VESSELS.forEach((V, m) => {
+    traces.push(line(t, sim2.true_flow[m], `${V.name} (true)`, { line: { color: V.color, width: 1.5, dash: 'dash' } }));
+    traces.push(line(t, sim2.flow[m], `${V.name} (measured)`, { mode: 'lines+markers', line: { color: V.color, width: 2 }, marker: { size: 6 } }));
+  });
+  plot('pflow', traces, { title: 'Flow through the slice', shapes: [cursor], margin: { l: 60, r: 20, t: 50, b: 45 },
+                          legend: { x: 1, xanchor: 'right', y: 1, yanchor: 'top', bgcolor: 'rgba(255,255,255,0.8)', font: { size: 11 } },
+                          xaxis: { title: 'Time in the heartbeat [ms]', range: [0, RR] }, yaxis: { title: 'Flow [mL/s]' } });
+}
+
+// ---------------------------------------------------------------
+// 2. Controls and animation
+// ---------------------------------------------------------------
+const c2 = {};
+c2.venc  = addSlider('c2', { label: '\\(v_{enc}\\) [cm/s]', min: 10, max: 200, step: 5, value: 150, live: false }, rebuild2);
+c2.vpeak = addSlider('c2', { label: 'Peak velocity in the artery [cm/s]', min: 20, max: 200, step: 5, value: 100, live: false }, rebuild2);
+c2.res   = addSelect('c2', { label: 'Pixel size', options: [0.75, 1, 1.5, 2, 3, 4].map(r => [r, `${r} mm`]), value: 1.5 }, rebuild2);
+c2.noise = addSlider('c2', { label: 'Noise (relative to the tissue signal)', min: 0, max: 0.3, step: 0.01, value: 0.05, live: false }, rebuild2);
+c2.frame = addSlider('c2', { label: 'Cardiac frame', min: 0, max: NFRAMES - 1, step: 1, value: 4 }, () => { stop2(); show2(); });
+const play2 = addButton('c2', 'Play heartbeat', () => (timer2 ? stop2() : start2()));
+$('c2').appendChild($('info2'));   // keep the text below the controls
+
+let sim2, pixels = null, timer2 = null;
+
+function rebuild2() {
+  const res = +c2.res.value;
+  if (!pixels || pixels.res !== res) pixels = make_pixels(res);
+  sim2 = simulate2({ venc: +c2.venc.value, vpeak: +c2.vpeak.value, noise: +c2.noise.value }, pixels);
+  draw_flow();
+  show2();
+}
+
+function show2() {
+  const f = Math.round(+c2.frame.value), fr = sim2.frames[f], p = sim2.p, px = sim2.px;
+  c2.frame.showValue();
+  const t = `t = ${fr.t.toFixed(0)} ms`;
+  draw_image('pph1', fr.ph1, `Phase of image 1 (+M<sub>1</sub>): φ<sub>0</sub> + γM<sub>1</sub>v`, -Math.PI, Math.PI, { title: 'rad', ...PI_TICKS });
+  draw_image('pph2', fr.ph2, `Phase of image 2 (−M<sub>1</sub>): φ<sub>0</sub> − γM<sub>1</sub>v`, -Math.PI, Math.PI, { title: 'rad', ...PI_TICKS });
+  draw_image('pvel', fr.vel, `Velocity = Δφ/π · v<sub>enc</sub> (${t})`, -p.venc, p.venc, { title: 'cm/s' }, 'v = %{z:.1f} cm/s');
+  draw_image('pmag', fr.mag, 'Magnitude of image 1', 0, 1.2, {});
+  draw_profile(fr);
+  Plotly.relayout('pflow', { 'shapes[0].x0': fr.t, 'shapes[0].x1': fr.t });
+  // Velocity noise in the static tissue, and what the equations predict: each phase has noise sigma/|I| (|I| = 1),
+  // the difference of two phases has sqrt(2) times that, and sigma_v = sigma_dphi / pi * venc
+  const vt = px.tissue.map(q => fr.vel[q]), mean = vt.reduce((s, v) => s + v, 0) / vt.length;
+  const sd = Math.sqrt(vt.reduce((s, v) => s + (v - mean) ** 2, 0) / vt.length);
+  const pred = Math.SQRT2 * p.noise / Math.PI * p.venc;
+  const M1 = Math.PI / (2 * GAMMA * p.venc * 0.01) * 1e9;   // gamma M1 = pi / (2 venc), in mT ms^2/m
+  const peakFlow = (m) => Math.max(...sim2.true_flow[m].map(Math.abs));
+  $('info2').textContent =
+    `M1 = pi/(2 gamma venc) = ${M1.toFixed(2)} mT ms^2/m\n` +
+    `${px.N} x ${px.N} pixels of ${px.res} mm\n` +
+    `At ${t}:\n` +
+    VESSELS.map((V, m) => `  ${V.name}: center ${fr.peak[m].toFixed(0)} cm/s\n` +
+      `    flow ${sim2.flow[m][f].toFixed(1)} mL/s (true ${sim2.true_flow[m][f].toFixed(1)})`).join('\n') +
+    `\nVelocity noise in tissue:\n  measured ${sd.toFixed(2)} cm/s\n  sqrt(2) sigma venc/pi = ${pred.toFixed(2)} cm/s\n` +
+    `VNR at the artery center: ${sd > 0 ? (Math.abs(fr.peak[0]) / sd).toFixed(0) : 'infinite'}`;
+}
+
+function start2() {
+  play2.textContent = 'Pause';
+  let last = 0;
+  const tick = (now) => {
+    if (!timer2) return;   // paused
+    if (now - last > 120) {   // about 8 cardiac frames per second
+      last = now;
+      c2.frame.value = (Math.round(+c2.frame.value) + 1) % NFRAMES;
+      show2();
+    }
+    timer2 = requestAnimationFrame(tick);
+  };
+  timer2 = requestAnimationFrame(tick);
+}
+
+function stop2() {
+  if (timer2) cancelAnimationFrame(timer2);
+  timer2 = null;
+  play2.textContent = 'Play heartbeat';
+}
+
+rebuild1();
+rebuild2();
+</script>
+</body>
+</html>
