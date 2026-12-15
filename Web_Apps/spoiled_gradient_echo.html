@@ -206,9 +206,9 @@ function steady_state_vs_T1() {
   const TR = +c2.TR.value, alpha = c2.alpha.value * Math.PI / 180;
   const T1 = linspace(0.01, 5, 1000);
   const Mz = T1.map(t1 => (1 - Math.exp(-TR / t1)) / (1 - Math.cos(alpha) * Math.exp(-TR / t1)));
-  plot('p2', [line(T1, Mz, 'M<sub>z</sub><sup>&minus;</sup>')],
+  plot('p2', [line(T1, Mz, 'M<sub>z</sub><sup>−</sup>')],
        { title: `TR = ${(1e3 * TR).toFixed(0)} ms, flip angle = ${c2.alpha.value} degrees`,
-         xaxis: { title: 'T1 [s]' }, yaxis: { title: 'M<sub>z</sub><sup>&minus;</sup> [a.u.]', range: [0, 1.1] } });
+         xaxis: { title: 'T1 [s]' }, yaxis: { title: 'M<sub>z</sub><sup>−</sup> [a.u.]', range: [0, 1.1] } });
 }
 
 // ---------------------------------------------------------------
